@@ -1,0 +1,74 @@
+///|
+priv struct CatalogEntry {
+  position : Int32
+  text : String
+}
+
+///|
+fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
+  let start = self.index
+  self.expect('"')
+  while !self.done() {
+    if self.take('"') {
+      let value = @json.parse(self.slice(start)[:]) catch {
+        _ =>
+          raise InputProblem(
+            start + 1,
+            "Invalid JSON string escape or character",
+          )
+      }
+      match value {
+        String(text) => return text
+        _ => raise InputProblem(start + 1, "Expected a JSON string")
+      }
+    }
+    if self.take('\\') && self.done() {
+      break
+    }
+    self.index += 1
+  }
+  raise InputProblem(start + 1, "Unterminated JSON string")
+}
+
+///|
+fn parse_catalog(text : String) -> Map[String, CatalogEntry] raise InputProblem {
+  guard text.length() <= 2_097_152 else {
+    raise InputProblem(1, "Catalog exceeds 2,097,152 UTF-16 code units")
+  }
+  let cursor = Cursor::new(text)
+  ignore(cursor.take('\uFEFF'))
+  cursor.skip_space()
+  cursor.expect('{')
+  cursor.skip_space()
+  let entries : Map[String, CatalogEntry] = Map([])
+  if !cursor.take('}') {
+    while true {
+      let position = cursor.index + 1
+      let key = cursor.json_string()
+      guard !entries.contains(key) else {
+        raise InputProblem(
+          position,
+          "Duplicate message ID \{Json::string(key).stringify()}",
+        )
+      }
+      guard entries.length() < 20_000 else {
+        raise InputProblem(position, "Catalog exceeds 20,000 messages")
+      }
+      cursor.skip_space()
+      cursor.expect(':')
+      cursor.skip_space()
+      entries[key] = { position, text: cursor.json_string(), }
+      cursor.skip_space()
+      if cursor.take('}') {
+        break
+      }
+      cursor.expect(',')
+      cursor.skip_space()
+    }
+  }
+  cursor.skip_space()
+  guard cursor.done() else {
+    raise cursor.problem("Unexpected content after the catalog")
+  }
+  entries
+}

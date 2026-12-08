@@ -1,0 +1,3 @@
+{
+  "notification.summary": "{role, select, admin {{n, plural, one {One alert from {team}} other {# alerts from {team}}}} other {Alerts from {team}}}"
+}

@@ -1,0 +1,161 @@
+///|
+fn catalog(message : String) -> String {
+  "{\"sample\":" + Json::string(message).stringify() + "}"
+}
+
+///|
+fn compare(
+  source : String,
+  target : String,
+) -> Array[@moonlocale-guard.Diagnostic] {
+  @moonlocale-guard.check(catalog(source), catalog(target))
+}
+
+///|
+test "allows reordering, repeated placeholders, different styles and quoted braces" {
+  let source = "Hi {name}, you've earned {amount, number, integer}. '{literal}'"
+  let target = "{amount, number, :: currency/USD}，你好 {name} {name}。'{isn''t}'"
+  assert_eq(compare(source, target).length(), 0)
+}
+
+///|
+test "finds the variable that disappears in a single nested branch" {
+  let source = "{role, select, admin {{n, plural, one {{owner}} other {# items for {owner}}}} other {{owner}}}"
+  let target = "{role, select, other {{owner}} admin {{n, plural, other {# items} one {{owner}}}}}"
+  let result = compare(source, target)
+  assert_eq(result.map(d => d.code), ["missing_argument"])
+  assert_eq(result[0].path, ["role:admin", "n:other"])
+  assert_eq(result[0].reference_path, result[0].path)
+  assert_eq(result[0].message, "Missing argument 'owner'")
+}
+
+///|
+test "allows locale categories to vary and borrows the source fallback contract" {
+  let source = "{n, plural, one {{thing}} other {# {thing}}}"
+  let clean = "{n, plural, few {# {thing}} many {# {thing}} other {# {thing}}}"
+  let broken = "{n, plural, few {#} many {# {thing}} other {# {thing}}}"
+  assert_eq(compare(source, clean).length(), 0)
+  let result = compare(source, broken)
+  assert_eq(result.map(d => d.code), ["missing_argument"])
+  assert_eq(result[0].path, ["n:few"])
+  assert_eq(result[0].reference_path, ["n:other"])
+}
+
+///|
+test "rejects changes to application-defined and exact-match keys" {
+  let source = "{role, select, admin {A} other {O}} {n, plural, =0 {None} other {#}}"
+  let target = "{role, select, staff {B} other {O}} {n, plural, =-1 {Bad} other {#}}"
+  let result = compare(source, target)
+  assert_eq(result.map(d => d.path), [
+    ["n:=-1"],
+    ["n:=0"],
+    ["role:admin"],
+    ["role:staff"],
+  ])
+  assert_eq(result.map(d => d.code), [
+    "extra_branch", "missing_branch", "missing_branch", "extra_branch",
+  ])
+}
+
+///|
+test "compares formatter types, selector type and offset" {
+  let source = "{date, date, short} {count, plural, offset:01 other {#}} {rank, selectordinal, other {#}}"
+  let target = "{date, time, short} {count, plural, offset:2 other {#}} {rank, plural, other {#}}"
+  assert_eq(compare(source, target).map(d => d.code), [
+    "argument_type_changed", "offset_changed", "selector_type_changed",
+  ])
+  assert_eq(
+    compare(
+      "{n, plural, offset:000 =-00 {Zero} other {#}}", "{n, plural, =0 {Zero} other {#}}",
+    ).length(),
+    0,
+  )
+}
+
+///|
+test "distinguishes literal hash from plural number and counts Unicode positions" {
+  let source = "{n, plural, other {#}}"
+  let target = "{n, plural, other {'#'}}"
+  assert_eq(compare(source, target).map(d => d.code), ["missing_plural_number"])
+  assert_eq(compare("done", "🙂中 {y}")[0].position, Some(4))
+  let nested = "{n, plural, other {{state, select, other {#}}}}"
+  let translated = "{n, plural, other {{state, select, other {任意}}}}"
+  assert_eq(compare(nested, translated).length(), 0)
+}
+
+///|
+test "requires other and rejects malformed or ambiguous patterns" {
+  let bad = [
+    "{n, plural, one {#}}", "{n, select, other {A} other {B}}", "{n, plural, =0 {A} =-0 {B} other {C}}",
+    "{n, plural, sometime {X} other {Y}}", "{n, number, }", "{n, choice, 0#zero}",
+    "{n", "oops}", "{n, select, other {A}} {n, select, other {B}}", "{n, plural, offset:-1 other {#}}",
+    "{person.name}", "{n, select, not-ready {A} other {B}}", "{01}",
+  ]
+  for message in bad {
+    let result = compare("", message)
+    assert_eq(result.map(d => (d.side, d.code)), [("target", "invalid_pattern")])
+  }
+}
+
+///|
+test "bounds branch recursion and reports source and target syntax independently" {
+  let mut pattern = "{x}"
+  for i = 0; i < 33; i = i + 1 {
+    pattern = "{n, select, other {" + pattern + "}}"
+  }
+  let result = compare(pattern, "{oops")
+  assert_eq(result.map(d => (d.side, d.code)), [
+    ("source", "invalid_pattern"),
+    ("target", "invalid_pattern"),
+  ])
+  assert_eq(result[0].message, "Message nesting exceeds 32 branches")
+}
+
+///|
+test "accepts catalog BOM and escaped strings and rejects duplicate decoded IDs" {
+  let source = "\uFEFF{\"\\u0061\":\"backslash \\\\ and quote \\\"\",\"empty\":\"\"}"
+  let target = "{\"empty\":\"\",\"a\":\"译文\"}"
+  assert_eq(@moonlocale-guard.check(source, target).length(), 0)
+  let result = @moonlocale-guard.check(
+    "{\"a\":\"X\",\"\\u0061\":\"Y\"}", target,
+  )
+  assert_eq(result.map(d => (d.side, d.code, d.position)), [
+    ("source", "invalid_catalog", Some(10)),
+  ])
+}
+
+///|
+test "rejects malformed catalog JSON without cascades" {
+  for
+    bad in [
+      "[]", "{\"x\":3}", "{\"x\":{}}", "{\"x\":\"X\",}", "{} trailing", "{\"x\":\"\\q\"}",
+      "{\"x\":\"foo\nbar\"}", "{\"x\":\"",
+    ] {
+    assert_eq(@moonlocale-guard.check(bad, "{}").map(d => d.code), [
+      "invalid_catalog",
+    ])
+  }
+  assert_eq(@moonlocale-guard.check("[]", "[]").map(d => d.side), [
+    "source", "target",
+  ])
+}
+
+///|
+test "orders message IDs and diagnoses missing and extra messages" {
+  let result = @moonlocale-guard.check(
+    "{\"z\":\"Z\",\"a\":\"{x}\"}", "{\"q\":\"Q\",\"a\":\"{y}\"}",
+  )
+  assert_eq(result.map(d => d.key), [Some("a"), Some("a"), Some("q"), Some("z")])
+  assert_eq(result.map(d => d.code), [
+    "missing_argument", "extra_argument", "extra_message", "missing_message",
+  ])
+}
+
+///|
+test "detects argument movement and tracks used kinds independent of order" {
+  let source = "{x} {x, number} {n, select, on {{x}} other {{x}}}"
+  let target = "{x, number} {x} {n, select, on {{x}} other {{x, number}}}"
+  let result = compare(source, target)
+  assert_eq(result.map(d => d.code), ["argument_type_changed"])
+  assert_eq(result[0].path, ["n:other"])
+}

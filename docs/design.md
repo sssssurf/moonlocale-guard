@@ -6,4 +6,4 @@ The catalog reader accepts a flat JSON object of message IDs and ICU MessageForm
 
 Application-defined `select` keys and exact plural matches (`=0`, `=1`) must be retained. Named plural categories may vary by locale. When a target category has no matching source category, compare it with source `other`. Compare `other` itself and record any offset changes. This policy catches loss of runtime data while supporting translated message order and language-specific plural categories.
 
-References: [ICU message formatting](https://unicode-org.github.io/icu/userguide/format_parse/messages/) and [FormatJS ICU syntax](https://formatjs.github.io/docs/core-concepts/icu-syntax/).
+The parser follows the documented ICU apostrophe and selector rules for the supported syntax. [ICU message formatting](https://unicode-org.github.io/icu/userguide/format_parse/messages/) · [FormatJS ICU syntax](https://formatjs.github.io/docs/core-concepts/icu-syntax/)

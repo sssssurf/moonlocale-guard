@@ -1,0 +1,3 @@
+{
+  "notification.summary": "{role, select, admin {{n, plural, other {有 # 条通知}}} other {来自 {team} 的通知}}"
+}

@@ -1,0 +1,3 @@
+{
+  "pickup.status": "{status, select, ready {Pick up at {time, time, short}} other {Check back after {time, time, short}}}"
+}
