@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "sssssurf/moonlocale-guard" @guard,
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")
