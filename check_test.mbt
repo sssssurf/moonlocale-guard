@@ -89,6 +89,7 @@ test "requires other and rejects malformed or ambiguous patterns" {
     "{n, plural, one {#}}", "{n, select, other {A} other {B}}", "{n, plural, =0 {A} =-0 {B} other {C}}",
     "{n, plural, sometime {X} other {Y}}", "{n, number, }", "{n, choice, 0#zero}",
     "{n", "oops}", "{n, select, other {A}} {n, select, other {B}}", "{n, plural, offset:-1 other {#}}",
+    "{person.name}", "{n, select, not-ready {A} other {B}}", "{01}",
   ]
   for message in bad {
     let result = compare("", message)

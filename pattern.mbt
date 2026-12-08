@@ -20,7 +20,7 @@ fn is_digit(char : Char) -> Bool {
 }
 
 ///|
-fn is_name_start(char : Char) -> Bool {
+fn is_name_char(char : Char) -> Bool {
   (char >= 'a' && char <= 'z') ||
   (char >= 'A' && char <= 'Z') ||
   char == '_' ||
@@ -30,13 +30,13 @@ fn is_name_start(char : Char) -> Bool {
 ///|
 fn Cursor::name(self : Cursor) -> String raise InputProblem {
   let start = self.index
-  guard is_name_start(self.peek()) else {
+  guard is_name_char(self.peek()) else {
     raise self.problem(
       "Expected an ASCII argument name, formatter or branch key",
     )
   }
   self.index += 1
-  while is_name_start(self.peek()) || self.peek() is ('.' | '-') {
+  while is_name_char(self.peek()) {
     self.index += 1
   }
   self.slice(start)
@@ -147,6 +147,11 @@ fn Cursor::argument(
   self.expect('{')
   self.skip_space()
   let name = self.name()
+  if name.has_prefix("0") && name.length() > 1 && name.to_array().all(is_digit) {
+    raise InputProblem(
+      position, "A numeric argument index cannot have leading zeros",
+    )
+  }
   self.skip_space()
   if self.take('}') {
     scope.add_argument(name, "plain", position)
@@ -194,7 +199,7 @@ fn Cursor::selector(
   self.expect(',')
   self.skip_space()
   let mut offset = "0"
-  if plural && !self.done() && is_name_start(self.peek()) {
+  if plural && is_name_char(self.peek()) {
     let start = self.index
     let word = self.name()
     self.skip_space()
