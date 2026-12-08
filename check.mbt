@@ -1,0 +1,339 @@
+///|
+/// A catalog or message diagnostic. Positions are 1-based Unicode code-point
+/// offsets within the file text (`catalog`) or decoded message (`message`).
+#derive(ToJson)
+pub(all) struct Diagnostic {
+  code : String
+  side : String
+  location : String
+  key : String?
+  path : Array[String]
+  position : Int32?
+  reference_path : Array[String]
+  reference_position : Int32?
+  message : String
+}
+
+///|
+fn[V] sorted_keys(entries : Map[String, V]) -> Array[String] {
+  let keys = entries.keys().to_array()
+  keys.sort()
+  keys
+}
+
+///|
+fn[A, B] union_keys(
+  left : Map[String, A],
+  right : Map[String, B],
+) -> Array[String] {
+  let keys = left.keys().to_array()
+  for key in right.keys() {
+    if !left.contains(key) {
+      keys.push(key)
+    }
+  }
+  keys.sort()
+  keys
+}
+
+///|
+priv struct Comparison {
+  key : String
+  diagnostics : Array[Diagnostic]
+}
+
+///|
+fn Comparison::emit(
+  self : Comparison,
+  code : String,
+  message : String,
+  path : Array[String],
+  position : Int32,
+  reference_path : Array[String],
+  reference_position : Int32?,
+) -> Unit {
+  self.diagnostics.push({
+    code,
+    side: "target",
+    location: "message",
+    key: Some(self.key),
+    path,
+    position: Some(position),
+    reference_path,
+    reference_position,
+    message,
+  })
+}
+
+///|
+fn Comparison::compare_scope(
+  self : Comparison,
+  source : Scope,
+  target : Scope,
+  reference_path : Array[String],
+  path : Array[String],
+) -> Unit {
+  for name in union_keys(source.arguments, target.arguments) {
+    match (source.arguments.get(name), target.arguments.get(name)) {
+      (Some(expected), None) => {
+        let kind = sorted_keys(expected)[0]
+        self.emit(
+          "missing_argument",
+          "Missing argument '\{name}'",
+          path,
+          target.position,
+          reference_path,
+          expected.get(kind),
+        )
+      }
+      (None, Some(actual)) => {
+        let kind = sorted_keys(actual)[0]
+        self.emit(
+          "extra_argument",
+          "Unexpected argument '\{name}'",
+          path,
+          actual[kind],
+          [],
+          None,
+        )
+      }
+      (Some(expected), Some(actual)) => {
+        let expected_kinds = sorted_keys(expected)
+        let actual_kinds = sorted_keys(actual)
+        if expected_kinds != actual_kinds {
+          let before = expected_kinds.join(", ")
+          let after = actual_kinds.join(", ")
+          self.emit(
+            "argument_type_changed",
+            "Argument '\{name}' uses [\{after}], expected [\{before}]",
+            path,
+            actual[actual_kinds[0]],
+            reference_path,
+            expected.get(expected_kinds[0]),
+          )
+        }
+      }
+      (None, None) => ()
+    }
+  }
+  match (source.number, target.number) {
+    (Some(position), None) =>
+      self.emit(
+        "missing_plural_number",
+        "Missing plural number placeholder '#'",
+        path,
+        target.position,
+        reference_path,
+        Some(position),
+      )
+    (None, Some(position)) =>
+      self.emit(
+        "extra_plural_number",
+        "Unexpected plural number placeholder '#'",
+        path,
+        position,
+        [],
+        None,
+      )
+    _ => ()
+  }
+  for name in union_keys(source.selectors, target.selectors) {
+    match (source.selectors.get(name), target.selectors.get(name)) {
+      (Some(expected), None) =>
+        self.emit(
+          "missing_selector",
+          "Missing selector '\{name}'",
+          path,
+          target.position,
+          reference_path,
+          Some(expected.position),
+        )
+      (None, Some(actual)) =>
+        self.emit(
+          "extra_selector",
+          "Unexpected selector '\{name}'",
+          path,
+          actual.position,
+          [],
+          None,
+        )
+      (Some(expected), Some(actual)) =>
+        self.compare_selector(name, expected, actual, reference_path, path)
+      (None, None) => ()
+    }
+  }
+}
+
+///|
+fn Comparison::compare_selector(
+  self : Comparison,
+  name : String,
+  source : Selector,
+  target : Selector,
+  reference_path : Array[String],
+  path : Array[String],
+) -> Unit {
+  if source.kind != target.kind {
+    self.emit(
+      "selector_type_changed",
+      "Selector '\{name}' uses \{target.kind}, expected \{source.kind}",
+      path,
+      target.position,
+      reference_path,
+      Some(source.position),
+    )
+    return
+  }
+  if target.offset != source.offset {
+    self.emit(
+      "offset_changed",
+      "Selector '\{name}' uses offset \{target.offset}, expected \{source.offset}",
+      path,
+      target.position,
+      reference_path,
+      Some(source.position),
+    )
+  }
+  for branch in union_keys(source.branches, target.branches) {
+    let label = "\{name}:\{branch}"
+    let target_path = [..path, label]
+    let source_path = [..reference_path, label]
+    let fixed = source.kind == "select" || branch.has_prefix("=")
+    match (source.branches.get(branch), target.branches.get(branch)) {
+      (Some(expected), Some(actual)) =>
+        self.compare_scope(expected, actual, source_path, target_path)
+      (Some(expected), None) if fixed =>
+        self.emit(
+          "missing_branch",
+          "Missing branch '\{branch}' of '\{name}'",
+          target_path,
+          target.position,
+          source_path,
+          Some(expected.position),
+        )
+      (None, Some(actual)) if fixed =>
+        self.emit(
+          "extra_branch",
+          "Unexpected branch '\{branch}' of '\{name}'",
+          target_path,
+          actual.position,
+          [],
+          None,
+        )
+      (None, Some(actual)) =>
+        self.compare_scope(
+          source.branches["other"],
+          actual,
+          [..reference_path, "\{name}:other"],
+          target_path,
+        )
+      _ => ()
+    }
+  }
+}
+
+///|
+fn input_diagnostic(
+  side : String,
+  key : String?,
+  position : Int32,
+  message : String,
+) -> Diagnostic {
+  let (location, code) = if key is None {
+    ("catalog", "invalid_catalog")
+  } else {
+    ("message", "invalid_pattern")
+  }
+  {
+    code,
+    side,
+    location,
+    key,
+    path: [],
+    position: Some(position),
+    reference_path: [],
+    reference_position: None,
+    message,
+  }
+}
+
+///|
+fn read_catalog(
+  text : String,
+  side : String,
+  diagnostics : Array[Diagnostic],
+) -> Map[String, CatalogEntry]? {
+  Some(parse_catalog(text)) catch {
+    InputProblem(position, message) => {
+      diagnostics.push(input_diagnostic(side, None, position, message))
+      None
+    }
+  }
+}
+
+///|
+fn Comparison::read_pattern(
+  self : Comparison,
+  entry : CatalogEntry?,
+  side : String,
+) -> Scope? {
+  guard entry is Some(entry) else { return None }
+  Some(parse_pattern(entry.text)) catch {
+    InputProblem(position, message) => {
+      self.diagnostics.push(
+        input_diagnostic(side, Some(self.key), position, message),
+      )
+      None
+    }
+  }
+}
+
+///|
+/// Compare a source and target catalog. Diagnostics are emitted deterministically
+/// by message ID, with nested diagnostics grouped by their selector branch.
+pub fn check(source : String, target : String) -> Array[Diagnostic] {
+  let diagnostics : Array[Diagnostic] = []
+  let source = read_catalog(source, "source", diagnostics)
+  let target = read_catalog(target, "target", diagnostics)
+  guard (source, target) is (Some(source), Some(target)) else {
+    return diagnostics
+  }
+  for key in union_keys(source, target) {
+    let comparison : Comparison = { key, diagnostics, }
+    let source_entry = source.get(key)
+    let target_entry = target.get(key)
+    match (source_entry, target_entry) {
+      (Some(entry), None) =>
+        diagnostics.push({
+          code: "missing_message",
+          side: "target",
+          location: "catalog",
+          key: Some(key),
+          path: [],
+          position: None,
+          reference_path: [],
+          reference_position: Some(entry.position),
+          message: "Missing message ID",
+        })
+      (None, Some(entry)) =>
+        diagnostics.push({
+          code: "extra_message",
+          side: "target",
+          location: "catalog",
+          key: Some(key),
+          path: [],
+          position: Some(entry.position),
+          reference_path: [],
+          reference_position: None,
+          message: "Unexpected message ID",
+        })
+      _ => ()
+    }
+    let expected = comparison.read_pattern(source_entry, "source")
+    let actual = comparison.read_pattern(target_entry, "target")
+    if (expected, actual) is (Some(expected), Some(actual)) {
+      comparison.compare_scope(expected, actual, [], [])
+    }
+  }
+  diagnostics
+}
