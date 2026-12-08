@@ -1,0 +1,3 @@
+{
+  "cart.items": "{n, plural, =0 {Cart is empty} one {One item in {cart}} other {# items in {cart}}}"
+}

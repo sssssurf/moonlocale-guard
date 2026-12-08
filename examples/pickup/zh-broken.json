@@ -1,0 +1,3 @@
+{
+  "pickup.status": "{status, select, prepared {请于 {time, time, short} 取货} other {请在 {time, date, short} 后查看}}"
+}
