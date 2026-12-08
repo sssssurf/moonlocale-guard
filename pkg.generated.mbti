@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sssssurf/moonlocale-guard"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn check(String, String) -> Array[Diagnostic]
+
+// Errors
+
+// Types and methods
+#derive(@json.ToJson)
+pub(all) struct Diagnostic {
+  code : String
+  side : String
+  location : String
+  key : String?
+  path : Array[String]
+  position : Int32?
+  reference_path : Array[String]
+  reference_position : Int32?
+  message : String
+}
+
+// Type aliases
+
+// Traits
