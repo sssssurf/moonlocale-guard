@@ -17,7 +17,7 @@ pub(all) struct Diagnostic {
 ///|
 fn[V] sorted_keys(entries : Map[String, V]) -> Array[String] {
   let keys = entries.keys().to_array()
-  keys.sort()
+  keys.sort_by(String::lexical_compare)
   keys
 }
 
@@ -32,7 +32,7 @@ fn[A, B] union_keys(
       keys.push(key)
     }
   }
-  keys.sort()
+  keys.sort_by(String::lexical_compare)
   keys
 }
 
