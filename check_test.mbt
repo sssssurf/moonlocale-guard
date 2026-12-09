@@ -193,3 +193,79 @@ test "preserves side and ordering of cached source syntax errors" {
     "missing_message", "invalid_pattern", "missing_message",
   ])
 }
+
+///|
+test "finds original positions across emoji, escapes, BOM and CRLF" {
+  let source = "\uFEFF{\r\n  \"welcome\": \"你好 \\uD83D\\uDE42 \\u007bname\\u007d\"\r\n}"
+  let target = "{\n  \"welcome\": \"Hi 😀\"\n}"
+  let findings = @moonlocale-guard.PreparedSource::new(source).check_located(
+    target,
+  )
+  assert_eq(findings.length(), 1)
+  assert_eq(findings[0].diagnostic.code, "missing_argument")
+  assert_eq(findings[0].diagnostic.reference_position, Some(6))
+  assert_eq(findings[0].at.map(at => (at.line, at.column)), Some((2, 15)))
+  assert_eq(
+    findings[0].reference_at.map(at => (at.line, at.column)),
+    Some((2, 31)),
+  )
+}
+
+///|
+test "locates raw syntax failures and reference-only missing keys" {
+  let duplicate = "{\"alias\":\"Hi\",\r\"\\u0061lias\":\"again\"}"
+  let invalid = @moonlocale-guard.PreparedSource::new(duplicate).check_located(
+    "{}",
+  )
+  assert_eq(invalid[0].diagnostic.code, "invalid_catalog")
+  assert_eq(invalid[0].at.map(at => (at.line, at.column)), Some((2, 1)))
+  let source = "\uFEFF{\r\n  \"missing\":\"\"\r\n}"
+  let missing = @moonlocale-guard.PreparedSource::new(source).check_located(
+    "{}",
+  )
+  assert_eq(missing[0].diagnostic.code, "missing_message")
+  assert_true(missing[0].at is None)
+  assert_eq(
+    missing[0].reference_at.map(at => (at.line, at.column)),
+    Some((2, 3)),
+  )
+}
+
+///|
+test "an incomplete message points to its closing JSON quote" {
+  let source = catalog("plain")
+  let target = "{\r\n  \"sample\":\"😀\\n{x\"\r\n}"
+  let invalid = @moonlocale-guard.PreparedSource::new(source).check_located(
+    target,
+  )
+  assert_eq(invalid[0].diagnostic.code, "invalid_pattern")
+  assert_eq(invalid[0].diagnostic.position, Some(5))
+  assert_eq(invalid[0].at.map(at => (at.line, at.column)), Some((2, 18)))
+}
+
+///|
+test "ignores quoted braces and balanced literals inside formatter styles" {
+  assert_eq(
+    compare(
+      "{when, date, yyyy 'at {' HH:mm} {name}", "{name} {when, date, '{'yyyy'}'}",
+    ).length(),
+    0,
+  )
+  assert_eq(
+    compare("{amount, number, {#}}", "{amount, number, integer}").length(),
+    0,
+  )
+  for bad in ["{when, date, yyyy 'at { HH:mm}", "{amount, number, {#}"] {
+    assert_eq(compare("", bad).map(d => d.code), ["invalid_pattern"])
+  }
+}
+
+///|
+test "a formatter contract change points to the changed occurrences" {
+  let source = "{when, date} {when, number}"
+  let target = "{when, date} {when, time}"
+  let findings = compare(source, target)
+  assert_eq(findings[0].code, "argument_type_changed")
+  assert_eq(findings[0].position, Some(14))
+  assert_eq(findings[0].reference_position, Some(14))
+}

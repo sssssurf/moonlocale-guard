@@ -7,24 +7,56 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    name: Verify on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install MoonBit
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MoonBit on Linux
+        if: runner.os == 'Linux'
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Install MoonBit on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $script = (Invoke-WebRequest https://cli.moonbitlang.com/install/powershell.ps1).Content
+          if ($script -is [byte[]]) { $script = [Text.Encoding]::UTF8.GetString($script) }
+          & ([scriptblock]::Create($script))
+          "$HOME\.moon\bin" >> $env:GITHUB_PATH
       - name: Check and test the library
+        shell: pwsh
         run: |
           moon version --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           moon check --target js --frozen --deny-warn
-          for target in js wasm wasm-gc native; do
-            moon test --target "$target" --frozen
-          done
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($target in 'js','wasm','wasm-gc','native') {
+            moon test --target $target --frozen
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Exercise the release CLI
+        shell: pwsh
         run: |
           moon build --target js --release --frozen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/smoke.mjs
+      - name: Verify the package from an independent module
+        run: python scripts/verify_package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moonlocale-guard-source-${{ runner.os }}
+          path: |
+            _build/publish/sssssurf-moonlocale-guard-*.zip
+            _build/publish/sssssurf-moonlocale-guard-*.zip.sha256
+          if-no-files-found: error

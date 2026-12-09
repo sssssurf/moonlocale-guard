@@ -1,16 +1,13 @@
 ///|
-#derive(ToJson)
 priv struct TargetReport {
   target_path : String
   status : Int32
   io_error : String?
-  diagnostics : Array[@guard.Diagnostic]
+  diagnostics : Array[@guard.LocatedDiagnostic]
 }
 
 ///|
-#derive(ToJson)
 priv struct BatchReport {
-  version : Int32
   source_path : String
   source_io_error : String?
   status : Int32
@@ -31,7 +28,7 @@ fn check_target(
         diagnostics: [],
       }
   }
-  let diagnostics = source.check(text)
+  let diagnostics = source.check_located(text)
   {
     target_path,
     status: diagnostic_status(diagnostics),
@@ -48,7 +45,6 @@ fn check_targets(
   let source_text = read_catalog(source_path) catch {
     FileError(message) =>
       return {
-        version: 1,
         source_path,
         source_io_error: Some(message),
         status: 2,
@@ -65,7 +61,36 @@ fn check_targets(
       status = result.status
     }
   }
-  { version: 1, source_path, source_io_error: None, status, results, }
+  { source_path, source_io_error: None, status, results, }
+}
+
+///|
+fn TargetReport::json(self : TargetReport, located : Bool) -> Json {
+  let object = {
+    "target_path": Json::string(self.target_path),
+    "status": @json.ToJson::to_json(self.status),
+  }
+  if self.io_error is Some(error) {
+    object["io_error"] = Json::string(error)
+  }
+  object["diagnostics"] = json_diagnostics(self.diagnostics, located)
+  Json::object(object)
+}
+
+///|
+fn BatchReport::json(self : BatchReport, located : Bool) -> Json {
+  let object = {
+    "version": Json::number(if located { 2 } else { 1 }),
+    "source_path": Json::string(self.source_path),
+  }
+  if self.source_io_error is Some(error) {
+    object["source_io_error"] = Json::string(error)
+  }
+  object["status"] = @json.ToJson::to_json(self.status)
+  object["results"] = Json::array(
+    self.results.map(result => result.json(located)),
+  )
+  Json::object(object)
 }
 
 ///|
@@ -75,8 +100,8 @@ fn run_batch(
   format : String,
 ) -> Int32 {
   let report = check_targets(source_path, targets)
-  if format == "json" {
-    print_line(@json.ToJson::to_json(report).stringify())
+  if format is ("json" | "json-v2") {
+    print_line(report.json(format == "json-v2").stringify())
   } else if report.source_io_error is Some(message) {
     cli_error("\{Json::string(source_path).stringify()}: \{message}")
   } else {
@@ -87,7 +112,9 @@ fn run_batch(
         print_line("  \{message}")
       }
       for diagnostic in result.diagnostics {
-        print_line("  \{text_diagnostic(diagnostic)}")
+        print_line(
+          "  \{text_diagnostic(diagnostic, source_path, result.target_path)}",
+        )
       }
     }
     print_line(

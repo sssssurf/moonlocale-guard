@@ -37,6 +37,17 @@ function batchReport(source, targets, status) {
   return result;
 }
 
+function locatedReport(source, target, status) {
+  const run = invoke(['check', source, target, '--format', 'json-v2'], status);
+  assert.equal(run.stderr, '');
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.version, 2);
+  assert.equal(result.source_path, source);
+  assert.equal(result.target_path, target);
+  assert.equal(result.status, status);
+  return result.diagnostics;
+}
+
 const scenarios = [
   ['notifications', 'zh', [['missing_argument', ['role:admin', 'n:other'], ['role:admin', 'n:other']]]],
   ['cart', 'ru', [['missing_argument', ['n:few'], ['n:other']]]],
@@ -76,6 +87,25 @@ assert.deepEqual(mixedBatch.results.map(result => [result.target_path, result.st
 assert.deepEqual(mixedBatch.results[0].diagnostics, report(base, brokenRussian, 1));
 assert.match(invoke(['check-many', base, chinese, brokenRussian], 1).stdout, /Batch status 1 across 2 target catalogs/);
 
+const locationBase = 'examples/locations/en.json';
+const brokenLocation = 'examples/locations/zh-broken.json';
+const repairedLocation = 'examples/locations/zh-fixed.json';
+const located = locatedReport(locationBase, brokenLocation, 1);
+assert.deepEqual(located, [{
+  diagnostic: report(locationBase, brokenLocation, 1)[0],
+  at: { line: 2, column: 16 },
+  reference_at: { line: 2, column: 39 },
+}]);
+assert.deepEqual(locatedReport(locationBase, repairedLocation, 0), []);
+assert.match(invoke(['check', locationBase, brokenLocation], 1).stdout, /"examples\/locations\/en\.json":2:39/);
+const locatedBatch = JSON.parse(invoke(
+  ['check-many', '--format', 'json-v2', locationBase, repairedLocation, brokenLocation], 1,
+).stdout);
+assert.equal(locatedBatch.version, 2);
+assert.equal(locatedBatch.status, 1);
+assert.deepEqual(locatedBatch.results[0].diagnostics, []);
+assert.deepEqual(locatedBatch.results[1].diagnostics, located);
+
 const workspace = mkdtempSync(join(tmpdir(), 'moonlocale-guard-'));
 const sourcePath = join(workspace, 'source.json');
 const targetPath = join(workspace, 'target with spaces.json');
@@ -103,6 +133,38 @@ try {
   writeFileSync(targetPath, JSON.stringify(damaged));
   const actual = report(sourcePath, targetPath, 1);
   assert.deepEqual(actual.map(d => [d.key, d.code, d.path, d.reference_path]), expected);
+
+  const prefixes = ['', '中文 ', '🚀 ', '\\n', '\\t\\\\', '\\"', '\\u4E2D', '\\ud83d\\ude80', '🚀\\ud83d\\ude80\\n'];
+  // Build legal JSON with independently known raw token positions. Compute the
+  // expected columns by counting code points directly in the original lines.
+  for (const newline of ['\n', '\r\n', '\r']) {
+    const references = [];
+    const incomplete = [];
+    const positions = [];
+    for (const prefix of prefixes) {
+      for (const [open, close] of [['{', '}'], ['\\u007b', '\\u007D']]) {
+        const index = positions.length;
+        const key = `loc.${String(index).padStart(2, '0')}`;
+        const sourceLine = `  "${key}": "${prefix}${open}name${close}"`;
+        const targetLine = `    "${key}": "${prefix}text"`;
+        const line = index + 2;
+        references.push(sourceLine);
+        incomplete.push(targetLine);
+        positions.push([key, 'missing_argument',
+          { line, column: [...sourceLine.slice(0, sourceLine.lastIndexOf(open))].length + 1 },
+          { line, column: [...targetLine.slice(0, targetLine.indexOf('"', targetLine.indexOf(':')))].length + 2 },
+        ]);
+      }
+    }
+    const sourceJson = ['{', references.join(`,${newline}`), '}'].join(newline);
+    const targetJson = ['{', incomplete.join(`,${newline}`), '}'].join(newline);
+    assert.equal(Object.keys(JSON.parse(sourceJson)).length, positions.length);
+    assert.equal(Object.keys(JSON.parse(targetJson)).length, positions.length);
+    writeFileSync(sourcePath, `\uFEFF${sourceJson}`);
+    writeFileSync(targetPath, targetJson);
+    const found = locatedReport(sourcePath, targetPath, 1);
+    assert.deepEqual(found.map(row => [row.diagnostic.key, row.diagnostic.code, row.reference_at, row.at]), positions);
+  }
 
   writeFileSync(targetPath, '{"id":"ok","\\u0069d":"duplicate"}');
   assert.deepEqual(report(sourcePath, targetPath, 2).map(d => d.code), ['invalid_catalog']);
@@ -135,4 +197,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified 3 broken/repaired scenarios, 32 generated branch mutations, batch reports and CLI input errors.');
+console.log('Verified 4 broken/repaired scenarios, 32 branch mutations, 54 file coordinates, batch and input errors.');

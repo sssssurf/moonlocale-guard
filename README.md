@@ -1,6 +1,6 @@
 # MoonLocale Guard
 
-用 MoonBit 检查 ICU MessageFormat 翻译资源。它可以在发布前定位丢失的消息、变量或选择分支，并给出译文位置和对应的源文位置。核心库可嵌入其他 MoonBit 程序，CLI 可用退出码接入 CI。
+用 MoonBit 检查 ICU MessageFormat 翻译资源。它在发布前定位丢失的消息、变量或选择分支，给出源文和译文在原始 JSON 中的行列。核心库可嵌入其他 MoonBit 程序，CLI 可批量检查并用退出码接入 CI。
 
 ## 快速开始
 
@@ -11,23 +11,26 @@ moon run cmd/main -- check examples/notifications/en.json examples/notifications
 moon run cmd/main -- check examples/notifications/en.json examples/notifications/zh-fixed.json
 ```
 
-第一条命令退出 `1`，报告管理员的复数通知分支失去了 `team`。第二条命令退出 `0`。
+第一条命令退出 `1`，报告管理员的复数通知分支缺少 `team`，并给出两个 JSON 文件的行和列。第二条命令退出 `0`。
 
-```text
-target "notification.summary" / role:admin / n:other @42: missing_argument: Missing argument 'team' [source / role:admin / n:other @84]
-```
-
-`@42` 是译文中该分支内容的起始位置，`@84` 是源文中 `{team}` 的位置。对消息的诊断按解码后的消息计数，对目录结构的诊断按文件文本计数，均为从 1 开始的 Unicode 码点偏移。
-
-## 三个可复现示例
+## 可复现示例
 
 | 目录 | 损坏样例 | 修复样例 | 预期报告 |
 | --- | --- | --- | --- |
 | `examples/notifications` | `zh-broken.json` | `zh-fixed.json` | `role:admin / n:other` 丢失 `team` |
 | `examples/cart` | `ru-broken.json` | `ru-fixed.json` | 俄语 `n:few` 丢失 `cart`，源文参照为 `n:other` |
 | `examples/pickup` | `zh-broken.json` | `zh-fixed.json` | 应用选项 `ready` 被改名，`other` 的 `time` 由时间格式变成日期格式 |
+| `examples/locations` | `zh-broken.json` | `zh-fixed.json` | 源文中的转义占位符位于第 2 行第 39 列，译文检查位置为第 2 行第 16 列 |
 
-每个目录的基准资源都是 `en.json`。单文件命令附加 `--format json` 可获得带 `version: 1` 的报告。每条诊断提供 `code`、`side`、`location`、`path`、`reference_path` 和 `message`，并在可定位时提供 `key`、`position` 和 `reference_position`。空诊断数组表示检查通过。路径从外层分支记录到内层分支。
+每个目录的基准资源都是 `en.json`。`--format json` 输出版本 1 报告，保持原有字段。诊断中的 `path` 从外层分支记录到内层分支，`position` 和 `reference_position` 在消息内按解码后的 Unicode 码点计算。空诊断数组表示检查通过。
+
+### 读取原始文件坐标
+
+```sh
+moon run cmd/main -- check examples/locations/en.json examples/locations/zh-broken.json --format json-v2
+```
+
+版本 2 的每一项有 `diagnostic`、可选的 `at` 和 `reference_at`。`at` 对应问题所在的文件，见 `diagnostic.side`。`reference_at` 对应源文。坐标从 1 起算，列按原始 JSON 的 Unicode 码点计算。`{` 这样的转义定位到反斜杠，转义换行算在它所在的文件行。定位不到目标的缺失消息只给源文坐标。命令行文本也会附带文件行列。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -35,7 +38,7 @@ target "notification.summary" / role:admin / n:other @42: missing_argument: Miss
 | `1` | 发现消息、参数、格式或分支差异 |
 | `2` | 命令参数、文件、JSON 或消息语法无效 |
 
-发现 JSON 或消息语法错误时，命令仍会按要求输出文本或结构化诊断。命令参数和文件读取错误走标准错误流。
+发现 JSON 或消息语法错误时，命令仍会输出所选格式的诊断。单文件命令的参数和文件读取错误走标准错误流。
 
 ## 同一源资源检查多种译文
 
@@ -45,7 +48,7 @@ target "notification.summary" / role:admin / n:other @42: missing_argument: Miss
 moon run cmd/main -- check-many --format json examples/cart/en.json examples/cart/zh-fixed.json examples/cart/ru-broken.json
 ```
 
-批量 JSON 报告包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error`，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量命令的退出码取最严重的结果，`2` 表示输入错误，`1` 表示发现契约差异，`0` 表示全部通过。
+批量命令同样支持 `--format json-v2`。两个 JSON 版本都包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error`，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量退出码取最严重的结果。
 
 ## 比较规则与输入边界
 
@@ -74,7 +77,7 @@ let findings = @guard.check(
 // findings[0].code == "missing_argument"
 ```
 
-同一份源文需要多次复用时，可以先调用 `@guard.PreparedSource::new(source)`，再对每份译文调用 `prepared.check(target)`。
+同一份源文需要多次复用时，先调用 `@guard.PreparedSource::new(source)`，再对每份译文调用 `prepared.check(target)`。需要原始 JSON 行列时，调用 `prepared.check_located(target)`。
 
 ## 验证
 
@@ -86,9 +89,10 @@ moon test --target wasm-gc --frozen
 moon test --target native --frozen
 moon build --target js --release --frozen
 node scripts/smoke.mjs
+python scripts/verify_package.py
 ```
 
-脚本检查三组损坏和修复样例、32 个自动生成的单分支变量缺失案例、批量报告与单文件结果的一致性，以及路径、编码和语法错误。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端、发布版 CLI 和打包验证。CLI 脚本覆盖四组修复前后示例、32 个生成的分支回归及 54 个文件坐标。打包脚本需要 Python 3.12，从打包产物创建独立 MoonBit 模块来验证公开接口，并生成 ZIP 和 SHA-256 校验文件。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

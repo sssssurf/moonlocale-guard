@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Locate diagnostics in the original source and target JSON, including escaped characters and CRLF files.
+- Add `--format json-v2` for physical locations and retain version 1 for existing consumers.
+- Handle quoted formatter styles and point formatter changes to the changed occurrences.
+- Verify the public API from the packaged source in Linux and Windows CI, with source archives and SHA-256 checksums.
+
 ## 0.2.0
 
 - Add `check-many` for ordered per-file results and one CI exit status across locales.
