@@ -1,11 +1,24 @@
-# Translation contract
+# 设计与边界
 
-A translation can retain every argument name somewhere in a message while losing the variable in the only branch where a user needs it. Checking a flat set of names misses that regression. Comparing every branch by name also rejects valid locale-specific plural structures.
+## 从文件到诊断
 
-The catalog reader accepts a flat JSON object of message IDs and ICU MessageFormat strings. The parser records each argument's formatter type, selector kind, branch keys and source positions. The checker compares arguments in the same branch scope and gives missing arguments the position of the target scope, with the source argument's position as a reference.
+1. 命令行读取 UTF-8 源文和译文，核对文件类型及大小。MoonBit 核心库接收字符串，可以在没有文件系统的环境运行。
+2. 资源解析器要求平铺 JSON 字符串对象，在解码后检测重复消息 ID。它将每条 ICU 消息编译成分支树，记录同一作用域的变量、格式类型、选择键、偏移和 `#`。
+3. 比较器按消息 ID 和选择键的字典顺序输出诊断。在同一分支内重排变量不影响结果。变量出现在兄弟分支，无法补足当前分支的缺失。
+4. 行列映射器将解码后的消息位置换算到原始文件。它保存换行起点及每个 JSON 转义带来的偏移差。例如 `\uD83D\uDE42` 在消息中是一个 Unicode 码点，在文件中占十二列。定位这段转义时指向第一处反斜杠。报告分别保留文件坐标和原有消息偏移。
 
-Application-defined `select` keys and exact plural matches (`=0`, `=1`) must be retained. Named plural categories may vary by locale. When a target category has no matching source category, compare it with source `other`. Compare `other` itself and record any offset changes. This policy catches loss of runtime data while supporting translated message order and language-specific plural categories.
+## 如何配对分支
 
-The parser follows the documented ICU apostrophe and selector rules for the supported syntax. [ICU message formatting](https://unicode-org.github.io/icu/userguide/format_parse/messages/) · [FormatJS ICU syntax](https://formatjs.github.io/docs/core-concepts/icu-syntax/)
+| 分支或格式 | 检查规则 |
+| --- | --- |
+| 应用定义的 `select` 键 | 按同名键配对。删除或新增键会报告，因为应用代码根据键传值 |
+| 精确匹配值，例如 `=0` | 归一化整数表示后比较，目标需保留相同的精确值 |
+| 具名复数类别 | 两边共有的类别按名称配对。目标独有的类别参照源文 `other` |
+| 普通变量及 `number`、`date`、`time` | 比较分支中的变量名及其格式类型。允许本地化样式变化，报告实际改变的格式位置 |
+| `#` 和复数偏移 | 检查直接复数分支内的 `#`，并比较所在选择器的偏移 |
 
-For a release containing several locales, `PreparedSource` retains the parsed source catalog and pattern errors. Every comparison allocates its own diagnostics and reuses the same source scopes. The batch CLI keeps target order, continues when one target cannot be read, and returns the most severe per-target status. If the source file cannot be read, it reports the shared error and skips the comparisons.
+`check-many` 用 `PreparedSource` 保存一份基准解析，每个目标独立比较，按输入顺序报告。目标文件读取失败会记录在该文件下，其余译文继续验证。源文件无法读取时，表明同一基准无法用于整个批次。
+
+## 支持范围与参考
+
+本版覆盖平铺 UTF-8 JSON、ASCII 参数与分支键、整数精确匹配和偏移，以及普通变量和三种嵌套选择器。复数类别由项目按语言提供，工具检查分支契约。格式样式内部及最终渲染由使用者的 ICU 运行时负责。源码遵循文档列出的按需撇号转义规则和 JSON 字符串转义。 [ICU MessageFormat 语法](https://unicode-org.github.io/icu-docs/apidoc/released/icu4j/com/ibm/icu/text/MessageFormat.html) · [FormatJS 语法](https://formatjs.github.io/docs/core-concepts/icu-syntax/) · [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)
