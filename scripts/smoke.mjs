@@ -179,6 +179,22 @@ try {
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
   const missing = join(workspace, 'missing');
   assert.match(invoke(['check', sourcePath, missing], 2).stderr, /ENOENT/);
+  const oldFileError = invoke(['check', sourcePath, missing, '--format', 'json'], 2);
+  assert.equal(oldFileError.stdout, '');
+  assert.match(oldFileError.stderr, /ENOENT/);
+  const missingTarget = invoke(['check', sourcePath, missing, '--format', 'json-v2'], 2);
+  assert.equal(missingTarget.stderr, '');
+  const missingTargetReport = JSON.parse(missingTarget.stdout);
+  assert.deepEqual(missingTargetReport, {
+    version: 2, source_path: sourcePath, target_path: missing, status: 2,
+    diagnostics: [], target_io_error: 'Cannot read file (ENOENT)',
+  });
+  const bothUnreadable = invoke(['check', missing, targetPath, '--format', 'json-v2'], 2);
+  assert.equal(bothUnreadable.stderr, '');
+  assert.deepEqual(JSON.parse(bothUnreadable.stdout), {
+    version: 2, source_path: missing, target_path: targetPath, status: 2,
+    diagnostics: [], source_io_error: 'Cannot read file (ENOENT)', target_io_error: 'Invalid UTF-8',
+  });
   const errors = batchReport(base, [brokenRussian, missing, targetPath, chinese], 2);
   assert.deepEqual(errors.results.map(result => result.status), [1, 2, 2, 0]);
   assert.match(errors.results[1].io_error, /ENOENT/);
@@ -192,6 +208,16 @@ try {
   assert.match(invoke(['check-many', sourcePath], 2).stderr, /^Usage:/);
   assert.match(invoke(['check-many', '--format', 'html', sourcePath, targetPath], 2).stderr, /^Usage:/);
   assert.match(invoke(['--help'], 0).stdout, /^Usage:/);
+
+  const displayKey = '中文\u202e\u009b\u2028';
+  writeFileSync(sourcePath, '{}');
+  writeFileSync(targetPath, JSON.stringify({ [displayKey]: 'text' }));
+  for (const args of [['check', sourcePath, targetPath], ['check-many', sourcePath, targetPath]]) {
+    const { stdout } = invoke(args, 1);
+    assert.match(stdout, /中文\\u\{202e\}\\u\{9b\}\\u\{2028\}/);
+    assert.ok(!/[\u202e\u009b\u2028]/u.test(stdout));
+  }
+  assert.equal(locatedReport(sourcePath, targetPath, 1)[0].diagnostic.key, displayKey);
 } finally {
   rmSync(sourcePath, { force: true });
   rmSync(targetPath, { force: true });

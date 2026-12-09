@@ -103,13 +103,13 @@ fn run_batch(
   if format is ("json" | "json-v2") {
     print_line(report.json(format == "json-v2").stringify())
   } else if report.source_io_error is Some(message) {
-    cli_error("\{Json::string(source_path).stringify()}: \{message}")
+    cli_file_error(source_path, message)
   } else {
     for result in report.results {
-      let path = Json::string(result.target_path).stringify()
+      let path = terminal_text(Json::string(result.target_path).stringify())
       print_line("\{path} (status \{result.status})")
       if result.io_error is Some(message) {
-        print_line("  \{message}")
+        print_line("  \{terminal_text(message)}")
       }
       for diagnostic in result.diagnostics {
         print_line(
