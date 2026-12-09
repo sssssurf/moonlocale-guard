@@ -159,3 +159,37 @@ test "detects argument movement and tracks used kinds independent of order" {
   assert_eq(result.map(d => d.code), ["argument_type_changed"])
   assert_eq(result[0].path, ["n:other"])
 }
+
+///|
+test "reuses a source between independent checks without changing report order" {
+  let source = "{\"b\":\"{person}\",\"a\":\"{n, plural, other {#}}\"}"
+  let prepared = @moonlocale-guard.PreparedSource::new(source)
+  let broken = "{\"a\":\"{n, plural, other {no count}}\",\"b\":\"没有变量\"}"
+  let diagnostics = prepared.check(broken)
+  assert_eq(diagnostics.map(d => d.code), [
+    "missing_plural_number", "missing_argument",
+  ])
+  // The caller can mutate a previous report without affecting the cached tree.
+  diagnostics[0].path.push("edited")
+  assert_eq(prepared.check(broken)[0].path, ["n:other"])
+  assert_eq(prepared.check(source).length(), 0)
+  assert_eq(prepared.check(broken)[0].path, ["n:other"])
+}
+
+///|
+test "preserves side and ordering of cached source syntax errors" {
+  let source = "{\"a\":\"{broken\",\"b\":\"{x}\"}"
+  let prepared = @moonlocale-guard.PreparedSource::new(source)
+  let findings = prepared.check("{\"a\":\"{target\",\"b\":\"missing\"}")
+  assert_eq(findings.map(d => (d.side, d.code, d.key)), [
+    ("source", "invalid_pattern", Some("a")),
+    ("target", "invalid_pattern", Some("a")),
+    ("target", "missing_argument", Some("b")),
+  ])
+  assert_eq(prepared.check("[]").map(d => (d.side, d.code)), [
+    ("target", "invalid_catalog"),
+  ])
+  assert_eq(prepared.check("{}").map(d => d.code), [
+    "missing_message", "invalid_pattern", "missing_message",
+  ])
+}
