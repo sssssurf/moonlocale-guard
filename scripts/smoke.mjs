@@ -51,6 +51,7 @@ function locatedReport(source, target, status) {
 const scenarios = [
   ['notifications', 'zh', [['missing_argument', ['role:admin', 'n:other'], ['role:admin', 'n:other']]]],
   ['cart', 'ru', [['missing_argument', ['n:few'], ['n:other']]]],
+  ['unicode', 'zh', [['missing_argument', ['渠道:邮件'], ['渠道:邮件']]]],
   ['pickup', 'zh', [
     ['argument_type_changed', ['status:other'], ['status:other']],
     ['extra_branch', ['status:prepared'], []],
@@ -197,4 +198,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified 4 broken/repaired scenarios, 32 branch mutations, 54 file coordinates, batch and input errors.');
+console.log('Verified 5 broken/repaired scenarios, 32 branch mutations, 54 file coordinates, batch and input errors.');

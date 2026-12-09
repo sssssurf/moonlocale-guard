@@ -1,0 +1,3 @@
+{
+  "delivery.notice": "{渠道, select, 邮件 {Email for {客户名}} 站内 {Inbox message for {客户名}} other {Notification for {客户名}}}"
+}
