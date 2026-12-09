@@ -1,4 +1,4 @@
-"""Build the source archive and test its public API from another module."""
+"""Rebuild the archived CLI and test its public API from another module."""
 
 from hashlib import file_digest
 from pathlib import Path
@@ -13,7 +13,7 @@ MODULE = "sssssurf/moonlocale-guard"
 
 CONSUMER_TEST = r'''///|
 test "load the packaged API and map a missing argument" {
-  let source = "{\r\n  \"hello\":\"Hi \\u007bname\\u007d\"\r\n}"
+  let source = "{\r\n  \"hello\":\"Hi \\u007b客户名\\u007d\"\r\n}"
   let prepared = @guard.PreparedSource::new(source)
   let target = "{\"hello\":\"你好\"}"
   let results = prepared.check_located(target)
@@ -39,12 +39,15 @@ def main():
         directory = Path(scratch).resolve()
         if directory.parent != build:
             raise RuntimeError("Unexpected package verification directory")
-        with ZipFile(archive) as package:
-            required = {"moon.mod", "pkg.generated.mbti", "README.md", "LICENSE", "docs/acceptance.md"}
-            missing = required - set(package.namelist())
+        extracted = directory / "package"
+        with ZipFile(archive) as source_archive:
+            required = {"moon.mod", "pkg.generated.mbti", "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs"}
+            missing = required - set(source_archive.namelist())
             if missing:
                 raise RuntimeError(f"Source archive is missing {sorted(missing)}")
-            package.extractall(directory / "package")
+            source_archive.extractall(extracted)
+        subprocess.run(["moon", "build", "--target", "js", "--release", "--frozen"], cwd=extracted, check=True)
+        subprocess.run(["node", "scripts/smoke.mjs"], cwd=extracted, check=True)
         (directory / "moon.work").write_text('members = ["package", "consumer"]\n', encoding="utf-8")
         consumer = directory / "consumer"
         consumer.mkdir()
@@ -58,7 +61,7 @@ def main():
     with archive.open("rb") as source:
         digest = file_digest(source, "sha256").hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
-    print(f"Packaged consumer passed for {MODULE}@{version}\nSHA-256 {digest}")
+    print(f"Archived CLI and packaged consumer passed for {MODULE}@{version}\nSHA-256 {digest}")
 
 
 if __name__ == "__main__":

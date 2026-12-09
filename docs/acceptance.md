@@ -35,6 +35,12 @@ moon run cmd/main -- check-many --format json-v2 examples/cart/en.json examples/
 moon run cmd/main -- check examples/locations/en.json examples/locations/zh-broken.json --format json-v2
 ```
 
+Unicode 名称可用下面的示例复查。报告会给出缺失变量 `客户名`、分支路径 `渠道:邮件` 和两份文件的原始行列。换成 `zh-fixed.json` 后，命令退出 `0`。
+
+```sh
+moon run cmd/main -- check examples/unicode/en.json examples/unicode/zh-broken.json --format json-v2
+```
+
 ## 2. 复跑自动检查
 
 ```sh
@@ -45,10 +51,11 @@ moon test --target wasm-gc --frozen
 moon test --target native --frozen
 moon build --target js --release --frozen
 node scripts/smoke.mjs
+node scripts/verify_unicode.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 各运行同一组检查。核心库每个后端运行 19 项测试。发布版命令行验证四组修复前后示例、32 个生成的分支缺失案例，以及独立按原始文本计算的 54 个坐标，覆盖 BOM、LF、CRLF、单独 CR、表情和转义。打包验证需要 Python 3.12，它解压 ZIP，在独立 MoonBit 模块里导入公开接口并核对诊断，再为 ZIP 生成校验文件。CI 可下载各平台的源码包。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 各运行同一组检查。核心库每个后端运行 23 项测试。发布版命令行验证五组修复前后示例、32 个分支回归和 54 个原始坐标。Unicode 对照以 Node.js 字符属性验证 63,494 个标识符字符。打包验证需要 Python 3.12，会解压 ZIP 并复跑 CLI，在独立 MoonBit 模块里导入公开接口，再生成 SHA-256 校验文件。CI 提供各平台的源码包。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 3. 对照项目验收项
 
@@ -56,9 +63,9 @@ Linux 和 Windows 各运行同一组检查。核心库每个后端运行 19 项�
 | --- | --- |
 | MoonBit 为主要实现 | JSON 与 ICU 解析、分支比较和 CLI 控制逻辑采用 MoonBit。Node.js 提供文件读写环境。 [解析器](../pattern.mbt) · [比较器](../check.mbt) · [命令行入口](../cmd/main/main.mbt) |
 | 公开、可追踪 | 设计、实现、样例、验证脚本和文档的变更可从提交记录与 PR 查看。 [提交记录](https://github.com/sssssurf/moonlocale-guard/commits/main/) · [PR 记录](https://github.com/sssssurf/moonlocale-guard/pulls?q=is%3Apr) |
-| 能运行、有必要测试 | README 提供四组修复前后示例，CI 编译发布版 CLI、运行测试，并从源码包验证独立调用。 [README](../README.md) · [CI 配置](../.github/workflows/ci.yml) |
-| 本期实质工作 | 版本记录覆盖分支比较、多语种批量检查、原始文件定位及独立打包验证。 [更新记录](../CHANGELOG.md) |
-| 开源合规 | Apache-2.0 许可与 ICU、FormatJS、JSON 语法参考均可查。 [许可证](../LICENSE) · [参考说明](design.md#支持范围与参考) |
+| 能运行、有必要测试 | README 提供五组修复前后示例。CI 编译 CLI、执行测试、对照 Unicode 属性，再从源码包验证程序和库。 [README](../README.md) · [CI 配置](../.github/workflows/ci.yml) |
+| 实质工作 | 版本记录覆盖分支比较、多语种批量检查、原始文件定位及 Unicode 名称兼容。 [更新记录](../CHANGELOG.md) |
+| 开源合规 | Apache-2.0 许可及 ICU、Unicode、FormatJS、JSON 参考均可查。 [许可证](../LICENSE) · [参考说明](design.md#支持范围与参考) |
 | AI 辅助可解释 | 可以用下面的规则说明 `few` 的源文参照及两边的行列。 [设计说明](design.md) |
 
 应用通过 `select` 传入的选项和 `=0` 等显式数值分支有固定含义，所以需要保留。`few` 是俄语复数类别，英语资源没有同名分支，工具以英语 `other` 检查该分支。报告指向译文 `n:few` 和源文 `n:other`。文件坐标针对原始 JSON，即使消息里含表情或转义，维护者也能回到文件补上 `cart`。

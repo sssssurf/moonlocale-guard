@@ -269,3 +269,52 @@ test "a formatter contract change points to the changed occurrences" {
   assert_eq(findings[0].position, Some(14))
   assert_eq(findings[0].reference_position, Some(14))
 }
+
+///|
+test "checks multilingual identifiers without folding Unicode spelling" {
+  let source = "{客户名} {имя} {𐐀} {café}"
+  let target = "{cafe\u0301} {𐐀} {имя} {客户名}"
+  assert_eq(compare(source, target).map(d => d.code), [
+    "extra_argument", "missing_argument",
+  ])
+  assert_eq(compare(source, "{café} {𐐀} {имя} {客户名}").length(), 0)
+}
+
+///|
+test "locates a missing argument under a Unicode select key" {
+  let source = "{渠道, select, 邮件 {Email {客户名}} other {Hi {客户名}}}"
+  let target = "{渠道, select, 邮件 {邮件已发送} other {你好 {客户名}}}"
+  let results = @moonlocale-guard.PreparedSource::new(catalog(source)).check_located(
+    catalog(target),
+  )
+  assert_eq(results.length(), 1)
+  assert_eq(results[0].diagnostic.code, "missing_argument")
+  assert_eq(results[0].diagnostic.path, ["渠道:邮件"])
+  assert_true(results[0].at is Some(_))
+  assert_true(results[0].reference_at is Some(_))
+}
+
+///|
+test "keeps ICU pattern whitespace separate from JSON syntax and literal text" {
+  let source = "{\u200E数量\u2028,\u0085plural,\u000Bother\u200F{# {名称}}}"
+  let target = "{数量, plural, other {名称 {名称}，共 # 项}}"
+  assert_eq(compare(source, target).length(), 0)
+  assert_eq(
+    @moonlocale-guard.check("{\u0085\"x\":\"ok\"}", "{}").map(d => d.code),
+    ["invalid_catalog"],
+  )
+  assert_eq(
+    compare("标识符之外\u202E仍是消息文本", "plain").length(),
+    0,
+  )
+}
+
+///|
+test "rejects syntax punctuation and direction controls inside identifiers" {
+  let patterns = [
+    "{客户—名}", "{客户\u0000名}", "{客户\u202E名}", "{渠道, select, 邮件、短信 {x} other {y}}",
+  ]
+  for pattern in patterns {
+    assert_eq(compare("plain", pattern).map(d => d.code), ["invalid_pattern"])
+  }
+}

@@ -20,23 +20,13 @@ fn is_digit(char : Char) -> Bool {
 }
 
 ///|
-fn is_name_char(char : Char) -> Bool {
-  (char >= 'a' && char <= 'z') ||
-  (char >= 'A' && char <= 'Z') ||
-  char == '_' ||
-  is_digit(char)
-}
-
-///|
 fn Cursor::name(self : Cursor) -> String raise InputProblem {
   let start = self.index
-  guard is_name_char(self.peek()) else {
-    raise self.problem(
-      "Expected an ASCII argument name, formatter or branch key",
-    )
+  guard is_icu_name_char(self.peek()) else {
+    raise self.problem("Expected an ICU argument name, formatter or branch key")
   }
   self.index += 1
-  while is_name_char(self.peek()) {
+  while is_icu_name_char(self.peek()) {
     self.index += 1
   }
   self.slice(start)
@@ -93,7 +83,7 @@ fn Cursor::finish_quote(self : Cursor) -> Bool {
 
 ///|
 fn Cursor::skip_style(self : Cursor) -> Unit raise InputProblem {
-  self.skip_space()
+  self.skip_pattern_space()
   guard !self.done() && self.peek() != '}' else {
     raise self.problem("Expected a formatter style")
   }
@@ -180,22 +170,22 @@ fn Cursor::argument(
 ) -> Unit raise InputProblem {
   let position = self.index + 1
   self.expect('{')
-  self.skip_space()
+  self.skip_pattern_space()
   let name = self.name()
   if name.has_prefix("0") && name.length() > 1 && name.to_array().all(is_digit) {
     raise InputProblem(
       position, "A numeric argument index cannot have leading zeros",
     )
   }
-  self.skip_space()
+  self.skip_pattern_space()
   if self.take('}') {
     scope.add_argument(name, "plain", position)
     return
   }
   self.expect(',')
-  self.skip_space()
+  self.skip_pattern_space()
   let kind = self.name()
-  self.skip_space()
+  self.skip_pattern_space()
   match kind {
     "number" | "date" | "time" => {
       if self.take(',') {
@@ -226,16 +216,16 @@ fn Cursor::selector(
 ) -> Selector raise InputProblem {
   let plural = kind != "select"
   self.expect(',')
-  self.skip_space()
+  self.skip_pattern_space()
   let mut offset = "0"
-  if plural && is_name_char(self.peek()) {
+  if plural && is_icu_name_char(self.peek()) {
     let start = self.index
     let word = self.name()
-    self.skip_space()
+    self.skip_pattern_space()
     if word == "offset" && self.take(':') {
-      self.skip_space()
+      self.skip_pattern_space()
       offset = self.integer(false)
-      self.skip_space()
+      self.skip_pattern_space()
     } else {
       self.index = start
     }
@@ -256,11 +246,11 @@ fn Cursor::selector(
     guard !branches.contains(key) else {
       raise InputProblem(branch_position, "Duplicate branch '\{key}'")
     }
-    self.skip_space()
+    self.skip_pattern_space()
     self.expect('{')
     branches[key] = self.scope(depth + 1, plural)
     self.expect('}')
-    self.skip_space()
+    self.skip_pattern_space()
   }
   guard branches.contains("other") else {
     raise InputProblem(position, "Selector requires an 'other' branch")
