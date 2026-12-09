@@ -7,3 +7,5 @@ The catalog reader accepts a flat JSON object of message IDs and ICU MessageForm
 Application-defined `select` keys and exact plural matches (`=0`, `=1`) must be retained. Named plural categories may vary by locale. When a target category has no matching source category, compare it with source `other`. Compare `other` itself and record any offset changes. This policy catches loss of runtime data while supporting translated message order and language-specific plural categories.
 
 The parser follows the documented ICU apostrophe and selector rules for the supported syntax. [ICU message formatting](https://unicode-org.github.io/icu/userguide/format_parse/messages/) · [FormatJS ICU syntax](https://formatjs.github.io/docs/core-concepts/icu-syntax/)
+
+For a release containing several locales, `PreparedSource` retains the parsed source catalog and pattern errors. Every comparison allocates its own diagnostics and reuses the same source scopes. The batch CLI keeps target order, continues when one target cannot be read, and returns the most severe per-target status. If the source file cannot be read, it reports the shared error and skips the comparisons.
