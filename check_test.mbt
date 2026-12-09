@@ -318,3 +318,63 @@ test "rejects syntax punctuation and direction controls inside identifiers" {
     assert_eq(compare("plain", pattern).map(d => d.code), ["invalid_pattern"])
   }
 }
+
+///|
+test "normalizes ICU formatter case without folding variables or select keys" {
+  let source = "{name, NUMBER} {rank, SelectOrdinal, other {#}} {role, SELECT, Admin {{when, DATE}} other {ok}}"
+  let target = "{name, number} {rank, selectordinal, other {#}} {role, select, Admin {{when, date}} other {ok}}"
+  assert_eq(compare(source, target).length(), 0)
+  let different_key = "{name, number} {rank, selectordinal, other {#}} {role, select, admin {{when, date}} other {ok}}"
+  assert_eq(compare(source, different_key).map(d => d.code), [
+    "missing_branch", "extra_branch",
+  ])
+}
+
+///|
+test "constrains numeric argument indices without restricting digit-prefixed names" {
+  assert_eq(
+    compare("{32767} {32768name} {01abc}", "{01abc}{32768name}{32767}").length(),
+    0,
+  )
+  for value in ["{32768}", "{99999999999999999999999}"] {
+    let findings = compare("plain", value)
+    assert_eq(findings.map(d => d.code), ["invalid_pattern"])
+    assert_eq(findings[0].position, Some(1))
+  }
+}
+
+///|
+test "validates ICU offset punctuation and normalizes signed integer selectors" {
+  let source = "{n, plural, offset:+1 =+2 {two} =-1 {negative} other {#}}"
+  let target = "{n, plural, offset: 01 =2 {two} =-01 {negative} other {#}}"
+  assert_eq(compare(source, target).length(), 0)
+  for
+    wrong in [
+      "{n, plural, offset :1 other {#}}", "{n, plural, offset\u200E:1 other {#}}",
+    ] {
+    assert_eq(compare("plain", wrong).map(d => d.code), ["invalid_pattern"])
+  }
+  assert_eq(
+    compare("plain", "{n, plural, =+1 {a} =01 {b} other {#}} ").map(d => d.code),
+    ["invalid_pattern"],
+  )
+}
+
+///|
+test "rejects integer values that could collapse to one floating-point value" {
+  let comparable = "{n, plural, offset:9007199254740991 =-9007199254740991 {negative} other {#}}"
+  assert_eq(compare(comparable, comparable).length(), 0)
+  for
+    wrong in [
+      "{n, plural, =9007199254740992 {first} =9007199254740993 {second} other {#}}",
+      "{n, plural, =-9007199254740992 {negative} other {#}}", "{n, plural, offset:9007199254740992 other {#}}",
+    ] {
+    let findings = compare("plain", wrong)
+    assert_eq(findings.map(d => d.code), ["invalid_pattern"])
+    assert_true(
+      findings[0].message.has_prefix(
+        "Integer exceeds ICU's portable exact range",
+      ),
+    )
+  }
+}

@@ -59,13 +59,34 @@ fn read_catalog(path : String) -> String raise FileError {
 }
 
 ///|
-fn read_catalog_for_check(path : String) -> String? {
-  Some(read_catalog(path)) catch {
-    FileError(message) => {
-      cli_error("\{Json::string(path).stringify()}: \{message}")
-      None
+fn read_catalog_for_check(path : String) -> Result[String, String] {
+  Ok(read_catalog(path)) catch {
+    FileError(message) => Err(message)
+  }
+}
+
+///|
+fn terminal_text(text : String) -> String {
+  let output = StringBuilder(capacity=text.length())
+  for char in text {
+    let code = char.to_int()
+    match code {
+      0x0000..<=0x001F
+      | 0x007F..<=0x009F
+      | 0x061C
+      | 0x200E..<=0x200F
+      | 0x2028..<=0x202E
+      | 0x2066..<=0x2069 =>
+        output.write_string("\\u{\{code.to_string(radix=16)}}")
+      _ => output.write_char(char)
     }
   }
+  output.to_string()
+}
+
+///|
+fn cli_file_error(path : String, message : String) -> Unit {
+  cli_error(terminal_text("\{Json::string(path).stringify()}: \{message}"))
 }
 
 ///|
@@ -116,7 +137,9 @@ fn text_diagnostic(
   if item.reference_at is Some(at) {
     files += " [reference \{text_file_location(source_path, at)}]"
   }
-  "\{diagnostic.side}\{key}\{path}\{position}: \{diagnostic.code}: \{diagnostic.message}\{reference}\{files}"
+  terminal_text(
+    "\{diagnostic.side}\{key}\{path}\{position}: \{diagnostic.code}: \{diagnostic.message}\{reference}\{files}",
+  )
 }
 
 ///|
@@ -132,24 +155,71 @@ fn json_diagnostics(
 }
 
 ///|
+fn single_v2_report(
+  source_path : String,
+  target_path : String,
+  status : Int32,
+  diagnostics : Array[@guard.LocatedDiagnostic],
+  source_error? : String,
+  target_error? : String,
+) -> Json {
+  let report = {
+    "version": Json::number(2),
+    "source_path": Json::string(source_path),
+    "target_path": Json::string(target_path),
+    "status": @json.ToJson::to_json(status),
+    "diagnostics": json_diagnostics(diagnostics, true),
+  }
+  if source_error is Some(error) {
+    report["source_io_error"] = Json::string(error)
+  }
+  if target_error is Some(error) {
+    report["target_io_error"] = Json::string(error)
+  }
+  Json::object(report)
+}
+
+///|
 fn run_check(
   source_path : String,
   target_path : String,
   format : String,
 ) -> Int32 {
-  let source = read_catalog_for_check(source_path)
-  let target = read_catalog_for_check(target_path)
-  guard (source, target) is (Some(source), Some(target)) else { return 2 }
+  let source_input = read_catalog_for_check(source_path)
+  let target_input = read_catalog_for_check(target_path)
+  guard (source_input, target_input) is (Ok(source), Ok(target)) else {
+    let source_error = match source_input {
+      Err(error) => Some(error)
+      Ok(_) => None
+    }
+    let target_error = match target_input {
+      Err(error) => Some(error)
+      Ok(_) => None
+    }
+    if format == "json-v2" {
+      let report = single_v2_report(
+        source_path,
+        target_path,
+        2,
+        [],
+        source_error?,
+        target_error?,
+      )
+      print_line(report.stringify())
+    } else {
+      if source_error is Some(error) {
+        cli_file_error(source_path, error)
+      }
+      if target_error is Some(error) {
+        cli_file_error(target_path, error)
+      }
+    }
+    return 2
+  }
   let diagnostics = @guard.PreparedSource::new(source).check_located(target)
   let status = diagnostic_status(diagnostics)
   if format == "json-v2" {
-    let report = Json::object({
-      "version": Json::number(2),
-      "source_path": Json::string(source_path),
-      "target_path": Json::string(target_path),
-      "status": @json.ToJson::to_json(status),
-      "diagnostics": json_diagnostics(diagnostics, true),
-    })
+    let report = single_v2_report(source_path, target_path, status, diagnostics)
     print_line(report.stringify())
   } else if format == "json" {
     let report = Json::object({

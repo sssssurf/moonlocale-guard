@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Normalize ICU formatter case and reject invalid positional indices, spaced `offset:` tokens and integers outside the portable exact range.
+- Emit structured single-file I/O errors in JSON v2, and escape control characters in human-readable output.
+- Regress branch ordering, numeric syntax, file and catalog limits, and JSON error shapes on Linux and Windows.
+
 ## 0.4.0
 
 - Accept Unicode argument names and `select` keys under ICU pattern syntax rules, with control-character restrictions.

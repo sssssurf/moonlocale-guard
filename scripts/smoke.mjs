@@ -179,6 +179,22 @@ try {
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
   const missing = join(workspace, 'missing');
   assert.match(invoke(['check', sourcePath, missing], 2).stderr, /ENOENT/);
+  const oldFileError = invoke(['check', sourcePath, missing, '--format', 'json'], 2);
+  assert.equal(oldFileError.stdout, '');
+  assert.match(oldFileError.stderr, /ENOENT/);
+  const missingTarget = invoke(['check', sourcePath, missing, '--format', 'json-v2'], 2);
+  assert.equal(missingTarget.stderr, '');
+  const missingTargetReport = JSON.parse(missingTarget.stdout);
+  assert.deepEqual(missingTargetReport, {
+    version: 2, source_path: sourcePath, target_path: missing, status: 2,
+    diagnostics: [], target_io_error: 'Cannot read file (ENOENT)',
+  });
+  const bothUnreadable = invoke(['check', missing, targetPath, '--format', 'json-v2'], 2);
+  assert.equal(bothUnreadable.stderr, '');
+  assert.deepEqual(JSON.parse(bothUnreadable.stdout), {
+    version: 2, source_path: missing, target_path: targetPath, status: 2,
+    diagnostics: [], source_io_error: 'Cannot read file (ENOENT)', target_io_error: 'Invalid UTF-8',
+  });
   const errors = batchReport(base, [brokenRussian, missing, targetPath, chinese], 2);
   assert.deepEqual(errors.results.map(result => result.status), [1, 2, 2, 0]);
   assert.match(errors.results[1].io_error, /ENOENT/);
@@ -192,10 +208,73 @@ try {
   assert.match(invoke(['check-many', sourcePath], 2).stderr, /^Usage:/);
   assert.match(invoke(['check-many', '--format', 'html', sourcePath, targetPath], 2).stderr, /^Usage:/);
   assert.match(invoke(['--help'], 0).stdout, /^Usage:/);
+
+  const displayKey = '中文\u202e\u009b\u2028';
+  writeFileSync(sourcePath, '{}');
+  writeFileSync(targetPath, JSON.stringify({ [displayKey]: 'text' }));
+  for (const args of [['check', sourcePath, targetPath], ['check-many', sourcePath, targetPath]]) {
+    const { stdout } = invoke(args, 1);
+    assert.match(stdout, /中文\\u\{202e\}\\u\{9b\}\\u\{2028\}/);
+    assert.ok(!/[\u202e\u009b\u2028]/u.test(stdout));
+  }
+  assert.equal(locatedReport(sourcePath, targetPath, 1)[0].diagnostic.key, displayKey);
+
+  const sourceMessages = {};
+  const targetMessages = {};
+  const branchExpectations = [];
+  const branches = ['admin', 'member', 'other'];
+  for (const branch of branches) {
+    for (const change of ['missing_argument', 'extra_argument', 'argument_type_changed', null]) {
+      for (const reverse of [false, true]) {
+        const key = `matrix.${String(Object.keys(sourceMessages).length).padStart(2, '0')}`;
+        const sourceBody = '{person} {date, date}';
+        const changed = {
+          missing_argument: '{date, date}',
+          extra_argument: `${sourceBody} {extra}`,
+          argument_type_changed: '{person} {date, time}',
+        }[change] ?? sourceBody;
+        sourceMessages[key] = `{role, select, ${branches.map(name => `${name} {${sourceBody}}`).join(' ')}}`;
+        const order = reverse ? [...branches].reverse() : branches;
+        targetMessages[key] = `{role, select, ${order.map(name => `${name} {${name === branch ? changed : sourceBody}}`).join(' ')}}`;
+        if (change) branchExpectations.push([key, `role:${branch}`, change]);
+      }
+    }
+  }
+  writeFileSync(sourcePath, JSON.stringify(sourceMessages));
+  writeFileSync(targetPath, JSON.stringify(Object.fromEntries(Object.entries(targetMessages).reverse())));
+  const matrix = locatedReport(sourcePath, targetPath, 1);
+  assert.deepEqual(matrix.map(({ diagnostic }) => [diagnostic.key, diagnostic.path[0], diagnostic.code]), branchExpectations);
+
+  for (const count of [20_000, 20_001]) {
+    const catalog = Object.fromEntries(Array.from({ length: count }, (_, index) => [`id${index}`, 'text']));
+    writeFileSync(sourcePath, JSON.stringify(catalog));
+    const boundary = report(sourcePath, sourcePath, count === 20_000 ? 0 : 2);
+    assert.deepEqual(boundary.map(d => d.code), count === 20_000 ? [] : ['invalid_catalog', 'invalid_catalog']);
+  }
+  const fileLimit = 2 * 1024 * 1024;
+  for (const size of [fileLimit, fileLimit + 1]) {
+    writeFileSync(sourcePath, `${' '.repeat(size - 2)}{}`);
+    const { stdout } = invoke(['check', sourcePath, sourcePath, '--format', 'json-v2'], size === fileLimit ? 0 : 2);
+    const result = JSON.parse(stdout);
+    assert.deepEqual(result.diagnostics, []);
+    if (size > fileLimit) {
+      assert.equal(result.source_io_error, 'File exceeds the 2 MiB limit');
+      assert.equal(result.target_io_error, result.source_io_error);
+    } else {
+      assert.equal(result.source_io_error, undefined);
+      assert.equal(result.target_io_error, undefined);
+    }
+  }
+  for (const depth of [32, 33]) {
+    const message = '{n, select, other {'.repeat(depth) + 'leaf' + '}}'.repeat(depth);
+    writeFileSync(sourcePath, JSON.stringify({ depth: message }));
+    const boundary = report(sourcePath, sourcePath, depth === 32 ? 0 : 2);
+    assert.deepEqual(boundary.map(d => d.code), depth === 32 ? [] : ['invalid_pattern', 'invalid_pattern']);
+  }
 } finally {
   rmSync(sourcePath, { force: true });
   rmSync(targetPath, { force: true });
   rmdirSync(workspace);
 }
 
-console.log('Verified 5 broken/repaired scenarios, 32 branch mutations, 54 file coordinates, batch and input errors.');
+console.log('Verified 5 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');

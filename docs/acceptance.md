@@ -41,6 +41,12 @@ Unicode 名称可用下面的示例复查。报告会给出缺失变量 `客户�
 moon run cmd/main -- check examples/unicode/en.json examples/unicode/zh-broken.json --format json-v2
 ```
 
+用缺失的译文复查单文件的 JSON 错误报告。命令退出 `2`，标准输出包含 `target_io_error` 和空的 `diagnostics` 数组。
+
+```sh
+moon run cmd/main -- check examples/cart/en.json examples/cart/missing.json --format json-v2
+```
+
 ## 2. 复跑自动检查
 
 ```sh
@@ -55,7 +61,7 @@ node scripts/verify_unicode.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 各运行同一组检查。核心库每个后端运行 23 项测试。发布版命令行验证五组修复前后示例、32 个分支回归和 54 个原始坐标。Unicode 对照以 Node.js 字符属性验证 63,494 个标识符字符。打包验证需要 Python 3.12，会解压 ZIP 并复跑 CLI，在独立 MoonBit 模块里导入公开接口，再生成 SHA-256 校验文件。CI 提供各平台的源码包。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 各运行同一组检查。核心库每个后端运行 27 项测试。发布版命令行验证五组修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并分别验证文件大小、消息数和嵌套深度的临界值。Unicode 对照用 Node.js 的字符属性验证 63,494 个字符的标识符判定。打包验证需要 Python 3.12，会解压 ZIP 并复跑 CLI，在独立 MoonBit 模块里导入公开接口，再生成 SHA-256 校验文件。CI 提供各平台的源码包。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 3. 对照项目验收项
 
