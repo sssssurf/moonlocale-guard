@@ -51,7 +51,9 @@ jobs:
           moon build --target js --release --frozen
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/smoke.mjs
-      - name: Verify the package from an independent module
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify_unicode.mjs
+      - name: Rebuild the archived CLI and verify the independent consumer
         run: python scripts/verify_package.py
       - uses: actions/upload-artifact@v4
         with:
