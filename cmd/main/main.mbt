@@ -1,7 +1,7 @@
 ///|
 let usage : String =
-  #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json]
-  #|       moonlocale-guard check-many [--format text|json] SOURCE.json TARGET.json [TARGET.json ...]
+  #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json|json-v2]
+  #|       moonlocale-guard check-many [--format text|json|json-v2] SOURCE.json TARGET.json [TARGET.json ...]
 
 ///|
 extern "js" fn read_file(path : String) -> String =
@@ -69,7 +69,17 @@ fn read_catalog_for_check(path : String) -> String? {
 }
 
 ///|
-fn text_diagnostic(diagnostic : @guard.Diagnostic) -> String {
+fn text_file_location(path : String, at : @guard.FileLocation) -> String {
+  "\{Json::string(path).stringify()}:\{at.line}:\{at.column}"
+}
+
+///|
+fn text_diagnostic(
+  item : @guard.LocatedDiagnostic,
+  source_path : String,
+  target_path : String,
+) -> String {
+  let diagnostic = item.diagnostic
   let key = match diagnostic.key {
     Some(key) => " \{Json::string(key).stringify()}"
     None => ""
@@ -94,7 +104,31 @@ fn text_diagnostic(diagnostic : @guard.Diagnostic) -> String {
     }
     None => ""
   }
-  "\{diagnostic.side}\{key}\{path}\{position}: \{diagnostic.code}: \{diagnostic.message}\{reference}"
+  let mut files = ""
+  if item.at is Some(at) {
+    let filename = if diagnostic.side == "source" {
+      source_path
+    } else {
+      target_path
+    }
+    files += " [\{text_file_location(filename, at)}]"
+  }
+  if item.reference_at is Some(at) {
+    files += " [reference \{text_file_location(source_path, at)}]"
+  }
+  "\{diagnostic.side}\{key}\{path}\{position}: \{diagnostic.code}: \{diagnostic.message}\{reference}\{files}"
+}
+
+///|
+fn json_diagnostics(
+  items : Array[@guard.LocatedDiagnostic],
+  located : Bool,
+) -> Json {
+  if located {
+    @json.ToJson::to_json(items)
+  } else {
+    @json.ToJson::to_json(items.map(item => item.diagnostic))
+  }
 }
 
 ///|
@@ -106,26 +140,38 @@ fn run_check(
   let source = read_catalog_for_check(source_path)
   let target = read_catalog_for_check(target_path)
   guard (source, target) is (Some(source), Some(target)) else { return 2 }
-  let diagnostics = @guard.check(source, target)
-  if format == "json" {
+  let diagnostics = @guard.PreparedSource::new(source).check_located(target)
+  let status = diagnostic_status(diagnostics)
+  if format == "json-v2" {
+    let report = Json::object({
+      "version": Json::number(2),
+      "source_path": Json::string(source_path),
+      "target_path": Json::string(target_path),
+      "status": @json.ToJson::to_json(status),
+      "diagnostics": json_diagnostics(diagnostics, true),
+    })
+    print_line(report.stringify())
+  } else if format == "json" {
     let report = Json::object({
       "version": Json::number(1),
-      "diagnostics": @json.ToJson::to_json(diagnostics),
+      "diagnostics": json_diagnostics(diagnostics, false),
     })
     print_line(report.stringify())
   } else if diagnostics.is_empty() {
     print_line("OK: no translation contract differences")
   } else {
     for diagnostic in diagnostics {
-      print_line(text_diagnostic(diagnostic))
+      print_line(text_diagnostic(diagnostic, source_path, target_path))
     }
   }
-  diagnostic_status(diagnostics)
+  status
 }
 
 ///|
-fn diagnostic_status(diagnostics : Array[@guard.Diagnostic]) -> Int32 {
-  if diagnostics.any(d => d.code is ("invalid_catalog" | "invalid_pattern")) {
+fn diagnostic_status(diagnostics : Array[@guard.LocatedDiagnostic]) -> Int32 {
+  if diagnostics.any(d => {
+      d.diagnostic.code is ("invalid_catalog" | "invalid_pattern")
+    }) {
     2
   } else if diagnostics.is_empty() {
     0
@@ -143,10 +189,17 @@ fn main {
       0
     }
     ["check", source, target] => run_check(source, target, "text")
-    ["check", source, target, "--format", "text" | "json" as format] =>
+    ["check", source, target, "--format", "text" | "json" | "json-v2" as format] =>
       run_check(source, target, format)
-    ["check-many", "--format", "text" | "json" as format, source, .. targets] if !targets.is_empty() =>
-      run_batch(source, targets, format)
+    [
+      "check-many",
+      "--format",
+      "text"
+      | "json"
+      | "json-v2" as format,
+      source,
+      .. targets,
+    ] if !targets.is_empty() => run_batch(source, targets, format)
     ["check-many", source, .. targets] if source != "--format" &&
       !targets.is_empty() => run_batch(source, targets, "text")
     _ => {
