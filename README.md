@@ -31,7 +31,7 @@ moon run cmd/main -- check examples/notifications/en.json examples/notifications
 moon run cmd/main -- check examples/locations/en.json examples/locations/zh-broken.json --format json-v2
 ```
 
-版本 2 的每一项有 `diagnostic`、可选的 `at` 和 `reference_at`。`at` 对应问题所在的文件，见 `diagnostic.side`。`reference_at` 对应源文。坐标从 1 起算，列按原始 JSON 的 Unicode 码点计算。`{` 这样的转义定位到反斜杠，转义换行算在它所在的文件行。定位不到目标的缺失消息只给源文坐标。命令行文本也会附带文件行列。
+版本 2 的每一项有 `diagnostic`、可选的 `at` 和 `reference_at`。`at` 对应问题所在的文件，见 `diagnostic.side`。`reference_at` 对应源文。坐标从 1 起算，列按原始 JSON 的 Unicode 码点计算。`\u007b` 这样的转义定位到反斜杠，转义换行算在它所在的文件行。定位不到目标的缺失消息只给源文坐标。命令行文本也会附带文件行列。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -39,7 +39,7 @@ moon run cmd/main -- check examples/locations/en.json examples/locations/zh-brok
 | `1` | 发现消息、参数、格式或分支差异 |
 | `2` | 命令参数、文件、JSON 或消息语法无效 |
 
-发现 JSON 或消息语法错误时，命令仍会输出所选格式的诊断。单文件命令的参数和文件读取错误走标准错误流。
+发现 JSON 或消息语法错误时，命令会输出所选格式的诊断。单文件的 `json-v2` 模式遇到文件读取失败时仍输出 JSON，`status` 为 `2`，并按失败的输入提供 `source_io_error` 或 `target_io_error`。文本和 JSON v1 模式的单文件读取错误走标准错误流。命令参数错误走标准错误流。终端文本将控制字符、方向控制和 Unicode 换行显示为转义，结构化报告保留原始消息 ID。
 
 ## 同一源资源检查多种译文
 
@@ -54,7 +54,7 @@ moon run cmd/main -- check-many --format json examples/cart/en.json examples/car
 ## 比较规则与输入边界
 
 - 输入是 UTF-8 编码的平铺 JSON 对象，键为消息 ID，值为 ICU MessageFormat 字符串。识别 BOM，拒绝重复的解码后键。CLI 每份文件上限 2 MiB，核心库上限 2,097,152 个 UTF-16 码元，每份目录最多 20,000 条消息。
-- 支持普通变量、`number`、`date`、`time`，以及嵌套的 `select`、`plural`、`selectordinal`。变量名和 `select` 键可使用 `客户名`、`имя` 等 Unicode 名称，按码点原样比较。支持整数精确匹配、非负整数偏移、ICU 的按需撇号转义，以及直接复数分支中的 `#`。嵌套最多 32 层。 [语法边界](docs/design.md#支持范围与参考)
+- 支持普通变量、`number`、`date`、`time`，以及嵌套的 `select`、`plural`、`selectordinal`。格式名按 ASCII 大小写归一化，变量名和 `select` 键按原始码点比较。位置参数限定为 `0` 到 `32767`，精确匹配及非负 `offset:` 支持绝对值不超过 `2^53 - 1` 的整数。嵌套最多 32 层。 [语法边界](docs/design.md#支持范围与参考)
 - `select` 的应用选项和复数的精确匹配值必须一致。复数类别允许随语言变化，目标独有类别与源文 `other` 比较。允许重排同一作用域内的变量并修改显示样式。跨作用域搬移变量会作为契约差异报告。
 - 检查关注作用域、格式类型和分支契约。日期或数字样式的内部语法、CLDR 类别覆盖、富文本标签和渲染结果由项目使用的格式化运行时负责。同一作用域内同名选择器需要拆开或重命名，使分支对应关系明确。
 
@@ -94,7 +94,7 @@ node scripts/verify_unicode.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个生成的分支回归及 54 个文件坐标。Unicode 对照用 Node.js 的属性数据验证 63,494 个字符。打包验证需要 Python 3.12，会从源码 ZIP 重新编译 CLI、复跑示例，并在独立 MoonBit 模块中验证公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照用 Node.js 的属性数据验证 63,494 个字符。打包验证需要 Python 3.12，会从源码 ZIP 重新编译 CLI、复跑示例，并在独立 MoonBit 模块中验证公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 
