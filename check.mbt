@@ -259,12 +259,13 @@ fn input_diagnostic(
 
 ///|
 fn read_catalog(
-  text : String,
+  catalog : Result[Map[String, CatalogEntry], InputProblem],
   side : String,
   diagnostics : Array[Diagnostic],
 ) -> Map[String, CatalogEntry]? {
-  Some(parse_catalog(text)) catch {
-    InputProblem(position, message) => {
+  match catalog {
+    Ok(entries) => Some(entries)
+    Err(InputProblem(position, message)) => {
       diagnostics.push(input_diagnostic(side, None, position, message))
       None
     }
@@ -278,8 +279,9 @@ fn Comparison::read_pattern(
   side : String,
 ) -> Scope? {
   guard entry is Some(entry) else { return None }
-  Some(parse_pattern(entry.text)) catch {
-    InputProblem(position, message) => {
+  match entry.pattern {
+    Ok(scope) => Some(scope)
+    Err(InputProblem(position, message)) => {
       self.diagnostics.push(
         input_diagnostic(side, Some(self.key), position, message),
       )
@@ -289,11 +291,29 @@ fn Comparison::read_pattern(
 }
 
 ///|
-/// Compare a source and target catalog. Diagnostics are emitted deterministically
-/// by message ID, with nested diagnostics grouped by their selector branch.
-pub fn check(source : String, target : String) -> Array[Diagnostic] {
+/// A parsed source catalog that can be compared against multiple translations.
+pub struct PreparedSource {
+  priv catalog : Result[Map[String, CatalogEntry], InputProblem]
+}
+
+///|
+/// Parse the source catalog and its ICU message patterns once. Source input
+/// errors are retained and surfaced by each comparison.
+pub fn PreparedSource::new(source : String) -> PreparedSource {
+  let catalog = Ok(parse_catalog(source)) catch { error => Err(error) }
+  { catalog, }
+}
+
+///|
+/// Compare a target catalog against the prepared source. Diagnostics are emitted
+/// deterministically by message ID and grouped by selector branch.
+pub fn PreparedSource::check(
+  self : PreparedSource,
+  target : String,
+) -> Array[Diagnostic] {
   let diagnostics : Array[Diagnostic] = []
-  let source = read_catalog(source, "source", diagnostics)
+  let source = read_catalog(self.catalog, "source", diagnostics)
+  let target = Ok(parse_catalog(target)) catch { error => Err(error) }
   let target = read_catalog(target, "target", diagnostics)
   guard (source, target) is (Some(source), Some(target)) else {
     return diagnostics
@@ -336,4 +356,10 @@ pub fn check(source : String, target : String) -> Array[Diagnostic] {
     }
   }
   diagnostics
+}
+
+///|
+/// Compare a source and target catalog in one call.
+pub fn check(source : String, target : String) -> Array[Diagnostic] {
+  PreparedSource::new(source).check(target)
 }

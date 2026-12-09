@@ -27,7 +27,7 @@ target "notification.summary" / role:admin / n:other @42: missing_argument: Miss
 | `examples/cart` | `ru-broken.json` | `ru-fixed.json` | 俄语 `n:few` 丢失 `cart`，源文参照为 `n:other` |
 | `examples/pickup` | `zh-broken.json` | `zh-fixed.json` | 应用选项 `ready` 被改名，`other` 的 `time` 由时间格式变成日期格式 |
 
-每个目录的基准资源都是 `en.json`。附加 `--format json` 可获得带 `version: 1` 的报告，每条诊断包含 `code`、`side`、`location`、`key`、`path`、`position`、`reference_path`、`reference_position` 和 `message`。空数组表示检查通过。路径按从外层到内层的顺序记录。无法定位的字段返回 `null` 或空路径。
+每个目录的基准资源都是 `en.json`。单文件命令附加 `--format json` 可获得带 `version: 1` 的报告。每条诊断提供 `code`、`side`、`location`、`path`、`reference_path` 和 `message`，并在可定位时提供 `key`、`position` 和 `reference_position`。空诊断数组表示检查通过。路径从外层分支记录到内层分支。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -36,6 +36,16 @@ target "notification.summary" / role:admin / n:other @42: missing_argument: Miss
 | `2` | 命令参数、文件、JSON 或消息语法无效 |
 
 发现 JSON 或消息语法错误时，命令仍会按要求输出文本或结构化诊断。命令参数和文件读取错误走标准错误流。
+
+## 同一源资源检查多种译文
+
+`check-many` 读取并解析源文一次，按参数顺序返回各译文的独立结果。下面的中文译文通过，俄语译文只在 `n:few` 缺少 `cart`。将 `ru-broken.json` 换成 `ru-fixed.json` 后，两份译文都通过。
+
+```sh
+moon run cmd/main -- check-many --format json examples/cart/en.json examples/cart/zh-fixed.json examples/cart/ru-broken.json
+```
+
+批量 JSON 报告包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error`，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量命令的退出码取最严重的结果，`2` 表示输入错误，`1` 表示发现契约差异，`0` 表示全部通过。
 
 ## 比较规则与输入边界
 
@@ -64,6 +74,8 @@ let findings = @guard.check(
 // findings[0].code == "missing_argument"
 ```
 
+同一份源文需要多次复用时，可以先调用 `@guard.PreparedSource::new(source)`，再对每份译文调用 `prepared.check(target)`。
+
 ## 验证
 
 ```sh
@@ -76,7 +88,7 @@ moon build --target js --release --frozen
 node scripts/smoke.mjs
 ```
 
-脚本检查三组损坏和修复样例、32 个自动生成的单分支变量缺失案例，以及无效 UTF-8、重复 JSON 键和命令用法错误。[GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions) 执行相同的核心测试与 CLI 验证。
+脚本检查三组损坏和修复样例、32 个自动生成的单分支变量缺失案例、批量报告与单文件结果的一致性，以及路径、编码和语法错误。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

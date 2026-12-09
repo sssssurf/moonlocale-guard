@@ -1,7 +1,7 @@
 ///|
 priv struct CatalogEntry {
   position : Int32
-  text : String
+  pattern : Result[Scope, InputProblem]
 }
 
 ///|
@@ -57,7 +57,9 @@ fn parse_catalog(text : String) -> Map[String, CatalogEntry] raise InputProblem 
       cursor.skip_space()
       cursor.expect(':')
       cursor.skip_space()
-      entries[key] = { position, text: cursor.json_string(), }
+      let text = cursor.json_string()
+      let pattern = Ok(parse_pattern(text)) catch { error => Err(error) }
+      entries[key] = { position, pattern, }
       cursor.skip_space()
       if cursor.take('}') {
         break

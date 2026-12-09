@@ -1,0 +1,3 @@
+{
+  "cart.items": "{n, plural, =0 {购物车为空} other {购物车 {cart} 中有 # 件商品}}"
+}

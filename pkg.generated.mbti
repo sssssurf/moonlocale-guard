@@ -24,6 +24,12 @@ pub(all) struct Diagnostic {
   message : String
 }
 
+pub struct PreparedSource {
+  // private fields
+}
+pub fn PreparedSource::check(Self, String) -> Array[Diagnostic]
+pub fn PreparedSource::new(String) -> Self
+
 // Type aliases
 
 // Traits
