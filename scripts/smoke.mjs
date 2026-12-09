@@ -27,6 +27,16 @@ function report(source, target, status) {
   return result.diagnostics;
 }
 
+function batchReport(source, targets, status) {
+  const run = invoke(['check-many', '--format', 'json', source, ...targets], status);
+  assert.equal(run.stderr, '');
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.version, 1);
+  assert.equal(result.source_path, source);
+  assert.equal(result.status, status);
+  return result;
+}
+
 const scenarios = [
   ['notifications', 'zh', [['missing_argument', ['role:admin', 'n:other'], ['role:admin', 'n:other']]]],
   ['cart', 'ru', [['missing_argument', ['n:few'], ['n:other']]]],
@@ -50,9 +60,25 @@ for (const [scenario, locale, expected] of scenarios) {
   assert.match(invoke(['check', source, fixed], 0).stdout, /^OK:/);
 }
 
+const base = 'examples/cart/en.json';
+const chinese = 'examples/cart/zh-fixed.json';
+const russian = 'examples/cart/ru-fixed.json';
+const brokenRussian = 'examples/cart/ru-broken.json';
+const passingBatch = batchReport(base, [chinese, russian], 0);
+assert.deepEqual(passingBatch.results, [
+  { target_path: chinese, status: 0, diagnostics: [] },
+  { target_path: russian, status: 0, diagnostics: [] },
+]);
+const mixedBatch = batchReport(base, [brokenRussian, chinese], 1);
+assert.deepEqual(mixedBatch.results.map(result => [result.target_path, result.status]), [
+  [brokenRussian, 1], [chinese, 0],
+]);
+assert.deepEqual(mixedBatch.results[0].diagnostics, report(base, brokenRussian, 1));
+assert.match(invoke(['check-many', base, chinese, brokenRussian], 1).stdout, /Batch status 1 across 2 target catalogs/);
+
 const workspace = mkdtempSync(join(tmpdir(), 'moonlocale-guard-'));
 const sourcePath = join(workspace, 'source.json');
-const targetPath = join(workspace, 'target.json');
+const targetPath = join(workspace, 'target with spaces.json');
 try {
   const source = {};
   const clean = {};
@@ -83,11 +109,25 @@ try {
   writeFileSync(sourcePath, '{"id":"ok"}');
   writeFileSync(targetPath, '{"id":"{unclosed"}');
   assert.deepEqual(report(sourcePath, targetPath, 2).map(d => d.code), ['invalid_pattern']);
+  const syntax = batchReport(sourcePath, [targetPath, sourcePath], 2);
+  assert.deepEqual(syntax.results.map(result => result.status), [2, 0]);
+  assert.deepEqual(syntax.results[0].diagnostics.map(d => d.code), ['invalid_pattern']);
   writeFileSync(targetPath, Buffer.from([0xc3, 0x28]));
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
-  assert.match(invoke(['check', sourcePath, join(workspace, 'missing')], 2).stderr, /ENOENT/);
+  const missing = join(workspace, 'missing');
+  assert.match(invoke(['check', sourcePath, missing], 2).stderr, /ENOENT/);
+  const errors = batchReport(base, [brokenRussian, missing, targetPath, chinese], 2);
+  assert.deepEqual(errors.results.map(result => result.status), [1, 2, 2, 0]);
+  assert.match(errors.results[1].io_error, /ENOENT/);
+  assert.equal(errors.results[2].io_error, 'Invalid UTF-8');
+  assert.deepEqual(errors.results[1].diagnostics, []);
+  const brokenSource = batchReport(missing, [chinese, russian], 2);
+  assert.match(brokenSource.source_io_error, /ENOENT/);
+  assert.deepEqual(brokenSource.results, []);
   assert.match(invoke(['check', sourcePath, workspace], 2).stderr, /regular file|EISDIR/);
   assert.match(invoke(['check', sourcePath, targetPath, '--format', 'html'], 2).stderr, /^Usage:/);
+  assert.match(invoke(['check-many', sourcePath], 2).stderr, /^Usage:/);
+  assert.match(invoke(['check-many', '--format', 'html', sourcePath, targetPath], 2).stderr, /^Usage:/);
   assert.match(invoke(['--help'], 0).stdout, /^Usage:/);
 } finally {
   rmSync(sourcePath, { force: true });
@@ -95,4 +135,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified 3 broken/repaired scenarios, 32 generated branch mutations, and CLI input errors.');
+console.log('Verified 3 broken/repaired scenarios, 32 generated branch mutations, batch reports and CLI input errors.');

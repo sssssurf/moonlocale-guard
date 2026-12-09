@@ -1,5 +1,7 @@
 ///|
-let usage : String = "Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json]"
+let usage : String =
+  #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json]
+  #|       moonlocale-guard check-many [--format text|json] SOURCE.json TARGET.json [TARGET.json ...]
 
 ///|
 extern "js" fn read_file(path : String) -> String =
@@ -44,14 +46,25 @@ extern "js" fn set_exit_code(code : Int32) -> Unit =
   #| (code) => { process.exitCode = code; }
 
 ///|
-fn read_catalog(path : String) -> String? {
+priv suberror FileError {
+  FileError(String)
+}
+
+///|
+fn read_catalog(path : String) -> String raise FileError {
   let result = read_file(path)
   let body = result[1:].to_owned()
-  if result.has_prefix("=") {
-    Some(body)
-  } else {
-    cli_error("\{Json::string(path).stringify()}: \{body}")
-    None
+  guard result.has_prefix("=") else { raise FileError(body) }
+  body
+}
+
+///|
+fn read_catalog_for_check(path : String) -> String? {
+  Some(read_catalog(path)) catch {
+    FileError(message) => {
+      cli_error("\{Json::string(path).stringify()}: \{message}")
+      None
+    }
   }
 }
 
@@ -90,8 +103,8 @@ fn run_check(
   target_path : String,
   format : String,
 ) -> Int32 {
-  let source = read_catalog(source_path)
-  let target = read_catalog(target_path)
+  let source = read_catalog_for_check(source_path)
+  let target = read_catalog_for_check(target_path)
   guard (source, target) is (Some(source), Some(target)) else { return 2 }
   let diagnostics = @guard.check(source, target)
   if format == "json" {
@@ -107,6 +120,11 @@ fn run_check(
       print_line(text_diagnostic(diagnostic))
     }
   }
+  diagnostic_status(diagnostics)
+}
+
+///|
+fn diagnostic_status(diagnostics : Array[@guard.Diagnostic]) -> Int32 {
   if diagnostics.any(d => d.code is ("invalid_catalog" | "invalid_pattern")) {
     2
   } else if diagnostics.is_empty() {
@@ -127,6 +145,10 @@ fn main {
     ["check", source, target] => run_check(source, target, "text")
     ["check", source, target, "--format", "text" | "json" as format] =>
       run_check(source, target, format)
+    ["check-many", "--format", "text" | "json" as format, source, .. targets] if !targets.is_empty() =>
+      run_batch(source, targets, format)
+    ["check-many", source, .. targets] if source != "--format" &&
+      !targets.is_empty() => run_batch(source, targets, "text")
     _ => {
       cli_error(usage)
       2
