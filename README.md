@@ -21,6 +21,7 @@ moon run cmd/main -- check examples/notifications/en.json examples/notifications
 | `examples/cart` | `ru-broken.json` | `ru-fixed.json` | 俄语 `n:few` 丢失 `cart`，源文参照为 `n:other` |
 | `examples/pickup` | `zh-broken.json` | `zh-fixed.json` | 应用选项 `ready` 被改名，`other` 的 `time` 由时间格式变成日期格式 |
 | `examples/locations` | `zh-broken.json` | `zh-fixed.json` | 源文中的转义占位符位于第 2 行第 39 列，译文检查位置为第 2 行第 16 列 |
+| `examples/unicode` | `zh-broken.json` | `zh-fixed.json` | `渠道:邮件` 分支缺少中文变量 `客户名`。补回该变量后通过 |
 
 每个目录的基准资源都是 `en.json`。`--format json` 输出版本 1 报告，保持原有字段。诊断中的 `path` 从外层分支记录到内层分支，`position` 和 `reference_position` 在消息内按解码后的 Unicode 码点计算。空诊断数组表示检查通过。
 
@@ -53,7 +54,7 @@ moon run cmd/main -- check-many --format json examples/cart/en.json examples/car
 ## 比较规则与输入边界
 
 - 输入是 UTF-8 编码的平铺 JSON 对象，键为消息 ID，值为 ICU MessageFormat 字符串。识别 BOM，拒绝重复的解码后键。CLI 每份文件上限 2 MiB，核心库上限 2,097,152 个 UTF-16 码元，每份目录最多 20,000 条消息。
-- 支持普通变量、`number`、`date`、`time`，以及嵌套的 `select`、`plural`、`selectordinal`。参数和选项名称由 ASCII 字母、数字和下划线组成。支持整数精确匹配、非负整数偏移、ICU 的按需撇号转义，以及直接复数分支中的 `#`。嵌套最多 32 层。
+- 支持普通变量、`number`、`date`、`time`，以及嵌套的 `select`、`plural`、`selectordinal`。变量名和 `select` 键可使用 `客户名`、`имя` 等 Unicode 名称，按码点原样比较。支持整数精确匹配、非负整数偏移、ICU 的按需撇号转义，以及直接复数分支中的 `#`。嵌套最多 32 层。 [语法边界](docs/design.md#支持范围与参考)
 - `select` 的应用选项和复数的精确匹配值必须一致。复数类别允许随语言变化，目标独有类别与源文 `other` 比较。允许重排同一作用域内的变量并修改显示样式。跨作用域搬移变量会作为契约差异报告。
 - 检查关注作用域、格式类型和分支契约。日期或数字样式的内部语法、CLDR 类别覆盖、富文本标签和渲染结果由项目使用的格式化运行时负责。同一作用域内同名选择器需要拆开或重命名，使分支对应关系明确。
 
@@ -89,10 +90,11 @@ moon test --target wasm-gc --frozen
 moon test --target native --frozen
 moon build --target js --release --frozen
 node scripts/smoke.mjs
+node scripts/verify_unicode.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端、发布版 CLI 和打包验证。CLI 脚本覆盖四组修复前后示例、32 个生成的分支回归及 54 个文件坐标。打包脚本需要 Python 3.12，从打包产物创建独立 MoonBit 模块来验证公开接口，并生成 ZIP 和 SHA-256 校验文件。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个生成的分支回归及 54 个文件坐标。Unicode 对照用 Node.js 的属性数据验证 63,494 个字符。打包验证需要 Python 3.12，会从源码 ZIP 重新编译 CLI、复跑示例，并在独立 MoonBit 模块中验证公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

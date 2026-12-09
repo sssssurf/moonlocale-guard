@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Accept Unicode argument names and `select` keys under ICU pattern syntax rules, with control-character restrictions.
+- Check 63,494 Unicode scalars against Node.js character properties and add a multilingual repair example.
+- Rebuild and exercise the CLI directly from the source archive before verifying its public API from a separate module.
+
 ## 0.3.0
 
 - Locate diagnostics in the original source and target JSON, including escaped characters and CRLF files.
