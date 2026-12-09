@@ -37,7 +37,11 @@ fn Cursor::integer(
   self : Cursor,
   negative_allowed : Bool,
 ) -> String raise InputProblem {
+  let position = self.index + 1
   let negative = negative_allowed && self.take('-')
+  if !negative {
+    ignore(self.take('+'))
+  }
   guard is_digit(self.peek()) else { raise self.problem("Expected an integer") }
   while self.take('0') {
     ()
@@ -47,6 +51,16 @@ fn Cursor::integer(
     self.index += 1
   }
   let magnitude = self.slice(first_significant)
+  let exact_limit = "9007199254740991"
+  guard magnitude.length() < exact_limit.length() ||
+    (
+      magnitude.length() == exact_limit.length() &&
+      magnitude.lexical_compare(exact_limit) <= 0
+    ) else {
+    raise InputProblem(
+      position, "Integer exceeds ICU's portable exact range (2^53 - 1)",
+    )
+  }
   if magnitude == "" {
     "0"
   } else if negative {
@@ -171,11 +185,24 @@ fn Cursor::argument(
   let position = self.index + 1
   self.expect('{')
   self.skip_pattern_space()
+  let starts_with_digit = is_digit(self.peek())
   let name = self.name()
-  if name.has_prefix("0") && name.length() > 1 && name.to_array().all(is_digit) {
-    raise InputProblem(
-      position, "A numeric argument index cannot have leading zeros",
-    )
+  if starts_with_digit && name.iter().all(is_digit) {
+    if name.has_prefix("0") && name.length() > 1 {
+      raise InputProblem(
+        position, "A numeric argument index cannot have leading zeros",
+      )
+    }
+    let max_index = "32767"
+    if name.length() > max_index.length() ||
+      (
+        name.length() == max_index.length() &&
+        name.lexical_compare(max_index) > 0
+      ) {
+      raise InputProblem(
+        position, "Numeric argument index exceeds ICU's limit of 32767",
+      )
+    }
   }
   self.skip_pattern_space()
   if self.take('}') {
@@ -184,7 +211,8 @@ fn Cursor::argument(
   }
   self.expect(',')
   self.skip_pattern_space()
-  let kind = self.name()
+  let formatter = self.name()
+  let kind = String::from_iter(formatter.iter().map(Char::to_ascii_lowercase))
   self.skip_pattern_space()
   match kind {
     "number" | "date" | "time" => {
@@ -203,7 +231,7 @@ fn Cursor::argument(
       }
       scope.selectors[name] = self.selector(position, kind, depth)
     }
-    _ => raise self.problem("Unsupported formatter '\{kind}'")
+    _ => raise self.problem("Unsupported formatter '\{formatter}'")
   }
 }
 
@@ -221,8 +249,10 @@ fn Cursor::selector(
   if plural && is_icu_name_char(self.peek()) {
     let start = self.index
     let word = self.name()
-    self.skip_pattern_space()
-    if word == "offset" && self.take(':') {
+    if word == "offset" {
+      guard self.take(':') else {
+        raise self.problem("Expected ':' immediately after 'offset'")
+      }
       self.skip_pattern_space()
       offset = self.integer(false)
       self.skip_pattern_space()
