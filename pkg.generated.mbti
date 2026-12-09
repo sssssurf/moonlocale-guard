@@ -24,10 +24,24 @@ pub(all) struct Diagnostic {
   message : String
 }
 
+#derive(Eq, @json.ToJson)
+pub(all) struct FileLocation {
+  line : Int32
+  column : Int32
+}
+
+#derive(@json.ToJson)
+pub(all) struct LocatedDiagnostic {
+  diagnostic : Diagnostic
+  at : FileLocation?
+  reference_at : FileLocation?
+}
+
 pub struct PreparedSource {
   // private fields
 }
 pub fn PreparedSource::check(Self, String) -> Array[Diagnostic]
+pub fn PreparedSource::check_located(Self, String) -> Array[LocatedDiagnostic]
 pub fn PreparedSource::new(String) -> Self
 
 // Type aliases

@@ -2,6 +2,7 @@
 priv struct CatalogEntry {
   position : Int32
   pattern : Result[Scope, InputProblem]
+  offsets : MessageOffsets
 }
 
 ///|
@@ -31,11 +32,9 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
 }
 
 ///|
-fn parse_catalog(text : String) -> Map[String, CatalogEntry] raise InputProblem {
-  guard text.length() <= 2_097_152 else {
-    raise InputProblem(1, "Catalog exceeds 2,097,152 UTF-16 code units")
-  }
-  let cursor = Cursor::new(text)
+fn Cursor::catalog(
+  cursor : Cursor,
+) -> Map[String, CatalogEntry] raise InputProblem {
   ignore(cursor.take('\uFEFF'))
   cursor.skip_space()
   cursor.expect('{')
@@ -57,9 +56,11 @@ fn parse_catalog(text : String) -> Map[String, CatalogEntry] raise InputProblem 
       cursor.skip_space()
       cursor.expect(':')
       cursor.skip_space()
+      let start = cursor.index + 1
       let text = cursor.json_string()
       let pattern = Ok(parse_pattern(text)) catch { error => Err(error) }
-      entries[key] = { position, pattern, }
+      let offsets = message_offsets(cursor.chars, start, cursor.index - 1)
+      entries[key] = { position, pattern, offsets, }
       cursor.skip_space()
       if cursor.take('}') {
         break
@@ -73,4 +74,25 @@ fn parse_catalog(text : String) -> Map[String, CatalogEntry] raise InputProblem 
     raise cursor.problem("Unexpected content after the catalog")
   }
   entries
+}
+
+///|
+priv struct CatalogInput {
+  catalog : Result[Map[String, CatalogEntry], InputProblem]
+  lines : Array[Int32]
+}
+
+///|
+fn CatalogInput::parse(text : String) -> CatalogInput {
+  guard text.length() <= 2_097_152 else {
+    return {
+      catalog: Err(
+        InputProblem(1, "Catalog exceeds 2,097,152 UTF-16 code units"),
+      ),
+      lines: [1],
+    }
+  }
+  let cursor = Cursor::new(text)
+  let catalog = Ok(cursor.catalog()) catch { error => Err(error) }
+  { catalog, lines: file_lines(cursor.chars), }
 }

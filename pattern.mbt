@@ -74,13 +74,48 @@ fn Cursor::skip_quoted_text(self : Cursor, plural : Bool) -> Unit {
   }
   let next = self.peek()
   guard next is ('{' | '}') || (plural && next == '#') else { return }
+  ignore(self.finish_quote())
+}
+
+///|
+fn Cursor::finish_quote(self : Cursor) -> Bool {
   while !self.done() {
     if self.take('\'') {
       if !self.take('\'') {
-        return
+        return true
       }
     } else {
       self.index += 1
+    }
+  }
+  false
+}
+
+///|
+fn Cursor::skip_style(self : Cursor) -> Unit raise InputProblem {
+  self.skip_space()
+  guard !self.done() && self.peek() != '}' else {
+    raise self.problem("Expected a formatter style")
+  }
+  let mut nested = 0
+  while !self.done() {
+    match self.peek() {
+      '}' if nested == 0 => return
+      '}' => {
+        nested -= 1
+        self.index += 1
+      }
+      '{' => {
+        nested += 1
+        self.index += 1
+      }
+      '\'' => {
+        self.index += 1
+        if !self.take('\'') && !self.finish_quote() {
+          raise self.problem("Unterminated quote in formatter style")
+        }
+      }
+      _ => self.index += 1
     }
   }
 }
@@ -164,13 +199,7 @@ fn Cursor::argument(
   match kind {
     "number" | "date" | "time" => {
       if self.take(',') {
-        self.skip_space()
-        guard !self.done() && self.peek() != '}' else {
-          raise self.problem("Expected a formatter style")
-        }
-        while !self.done() && !(self.peek() is ('{' | '}')) {
-          self.index += 1
-        }
+        self.skip_style()
       }
       self.expect('}')
       scope.add_argument(name, kind, position)

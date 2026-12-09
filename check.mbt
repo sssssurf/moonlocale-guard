@@ -103,13 +103,21 @@ fn Comparison::compare_scope(
         if expected_kinds != actual_kinds {
           let before = expected_kinds.join(", ")
           let after = actual_kinds.join(", ")
+          let changed_from = expected_kinds
+            .iter()
+            .find_first(kind => !actual.contains(kind))
+            .unwrap_or(expected_kinds[0])
+          let changed_to = actual_kinds
+            .iter()
+            .find_first(kind => !expected.contains(kind))
+            .unwrap_or(actual_kinds[0])
           self.emit(
             "argument_type_changed",
             "Argument '\{name}' uses [\{after}], expected [\{before}]",
             path,
-            actual[actual_kinds[0]],
+            actual[changed_to],
             reference_path,
-            expected.get(expected_kinds[0]),
+            expected.get(changed_from),
           )
         }
       }
@@ -293,15 +301,14 @@ fn Comparison::read_pattern(
 ///|
 /// A parsed source catalog that can be compared against multiple translations.
 pub struct PreparedSource {
-  priv catalog : Result[Map[String, CatalogEntry], InputProblem]
+  priv source : CatalogInput
 }
 
 ///|
 /// Parse the source catalog and its ICU message patterns once. Source input
 /// errors are retained and surfaced by each comparison.
 pub fn PreparedSource::new(source : String) -> PreparedSource {
-  let catalog = Ok(parse_catalog(source)) catch { error => Err(error) }
-  { catalog, }
+  { source: CatalogInput::parse(source), }
 }
 
 ///|
@@ -311,10 +318,40 @@ pub fn PreparedSource::check(
   self : PreparedSource,
   target : String,
 ) -> Array[Diagnostic] {
+  compare_catalogs(self.source, CatalogInput::parse(target))
+}
+
+///|
+/// Compare a target and look up positions in the original JSON files.
+pub fn PreparedSource::check_located(
+  self : PreparedSource,
+  target : String,
+) -> Array[LocatedDiagnostic] {
+  let target = CatalogInput::parse(target)
+  compare_catalogs(self.source, target).map(diagnostic => {
+    let input = if diagnostic.side == "source" { self.source } else { target }
+    let at = input.locate(
+      diagnostic.position,
+      diagnostic.location,
+      diagnostic.key,
+    )
+    let reference_at = self.source.locate(
+      diagnostic.reference_position,
+      diagnostic.location,
+      diagnostic.key,
+    )
+    { diagnostic, at, reference_at, }
+  })
+}
+
+///|
+fn compare_catalogs(
+  source : CatalogInput,
+  target : CatalogInput,
+) -> Array[Diagnostic] {
   let diagnostics : Array[Diagnostic] = []
-  let source = read_catalog(self.catalog, "source", diagnostics)
-  let target = Ok(parse_catalog(target)) catch { error => Err(error) }
-  let target = read_catalog(target, "target", diagnostics)
+  let source = read_catalog(source.catalog, "source", diagnostics)
+  let target = read_catalog(target.catalog, "target", diagnostics)
   guard (source, target) is (Some(source), Some(target)) else {
     return diagnostics
   }
