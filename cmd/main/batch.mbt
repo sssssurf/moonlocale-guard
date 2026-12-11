@@ -7,12 +7,21 @@ priv struct TargetReport {
 }
 
 ///|
-priv struct BatchReport {
-  source_path : String
-  source_io_error : String?
-  status : Int32
-  results : Array[TargetReport]
-}
+extern "js" fn write_report_chunks(next : () -> String) -> Unit =
+  #| (next) => {
+  #|   const output = process.stdout;
+  #|   function pump() {
+  #|     while (!output.destroyed) {
+  #|       const chunk = next();
+  #|       if (chunk === '') return;
+  #|       if (!output.write(chunk)) {
+  #|         output.once('drain', pump);
+  #|         return;
+  #|       }
+  #|     }
+  #|   }
+  #|   pump();
+  #| }
 
 ///|
 fn check_target(
@@ -38,33 +47,6 @@ fn check_target(
 }
 
 ///|
-fn check_targets(
-  source_path : String,
-  targets : ArrayView[String],
-) -> BatchReport {
-  let source_text = read_catalog(source_path) catch {
-    FileError(message) =>
-      return {
-        source_path,
-        source_io_error: Some(message),
-        status: 2,
-        results: [],
-      }
-  }
-  let source = @guard.PreparedSource::new(source_text)
-  let results : Array[TargetReport] = []
-  let mut status = 0
-  for target_path in targets {
-    let result = check_target(source, target_path)
-    results.push(result)
-    if result.status > status {
-      status = result.status
-    }
-  }
-  { source_path, source_io_error: None, status, results, }
-}
-
-///|
 fn TargetReport::json(self : TargetReport, located : Bool) -> Json {
   let object = {
     "target_path": Json::string(self.target_path),
@@ -78,19 +60,19 @@ fn TargetReport::json(self : TargetReport, located : Bool) -> Json {
 }
 
 ///|
-fn BatchReport::json(self : BatchReport, located : Bool) -> Json {
-  let object = {
-    "version": Json::number(if located { 2 } else { 1 }),
-    "source_path": Json::string(self.source_path),
+fn TargetReport::text(self : TargetReport, source_path : String) -> String {
+  let output = StringBuilder()
+  let path = terminal_text(Json::string(self.target_path).stringify())
+  output.write_string("\{path} (status \{self.status})\n")
+  if self.io_error is Some(message) {
+    output.write_string("  \{terminal_text(message)}\n")
   }
-  if self.source_io_error is Some(error) {
-    object["source_io_error"] = Json::string(error)
+  for diagnostic in self.diagnostics {
+    output.write_string(
+      "  \{text_diagnostic(diagnostic, source_path, self.target_path)}\n",
+    )
   }
-  object["status"] = @json.ToJson::to_json(self.status)
-  object["results"] = Json::array(
-    self.results.map(result => result.json(located)),
-  )
-  Json::object(object)
+  output.to_string()
 }
 
 ///|
@@ -98,28 +80,59 @@ fn run_batch(
   source_path : String,
   targets : ArrayView[String],
   format : String,
-) -> Int32 {
-  let report = check_targets(source_path, targets)
-  if format is ("json" | "json-v2") {
-    print_line(report.json(format == "json-v2").stringify())
-  } else if report.source_io_error is Some(message) {
-    cli_file_error(source_path, message)
-  } else {
-    for result in report.results {
-      let path = terminal_text(Json::string(result.target_path).stringify())
-      print_line("\{path} (status \{result.status})")
-      if result.io_error is Some(message) {
-        print_line("  \{terminal_text(message)}")
+) -> Unit {
+  let structured = format is ("json" | "json-v2")
+  let located = format == "json-v2"
+  let version = if located { 2 } else { 1 }
+  let source_text = read_catalog(source_path) catch {
+    FileError(message) => {
+      if structured {
+        let report = Json::object({
+          "version": @json.ToJson::to_json(version),
+          "source_path": Json::string(source_path),
+          "source_io_error": Json::string(message),
+          "status": Json::number(2),
+          "results": Json::array([]),
+        })
+        print_line(report.stringify())
+      } else {
+        cli_file_error(source_path, message)
       }
-      for diagnostic in result.diagnostics {
-        print_line(
-          "  \{text_diagnostic(diagnostic, source_path, result.target_path)}",
-        )
-      }
+      set_exit_code(2)
+      return
     }
-    print_line(
-      "Batch status \{report.status} across \{report.results.length()} target catalogs",
-    )
   }
-  report.status
+  let source = @guard.PreparedSource::new(source_text)
+  let mut index = if structured { -1 } else { 0 }
+  let mut status = 0
+  let count = targets.length()
+  write_report_chunks(fn() {
+    if index < 0 {
+      index = 0
+      let path = Json::string(source_path).stringify()
+      "{\"version\":\{version},\"source_path\":\{path},\"results\":["
+    } else if index < count {
+      let result = check_target(source, targets[index])
+      let separator = if index == 0 { "" } else { "," }
+      index += 1
+      if result.status > status {
+        status = result.status
+      }
+      if structured {
+        separator + result.json(located).stringify()
+      } else {
+        result.text(source_path)
+      }
+    } else if index == count {
+      index += 1
+      set_exit_code(status)
+      if structured {
+        "],\"status\":\{status}}\n"
+      } else {
+        "Batch status \{status} across \{count} target catalogs\n"
+      }
+    } else {
+      ""
+    }
+  })
 }

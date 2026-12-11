@@ -51,6 +51,8 @@ moon run cmd/main -- check-many --format json examples/cart/en.json examples/car
 
 批量命令同样支持 `--format json-v2`。两个 JSON 版本都包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error`，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量退出码取最严重的结果。
 
+命令逐份写出译文结果，等管道接收后再推进检查。汇总的 `status` 位于 `results` 之后。脚本可在确认收完报告后，按 JSON 字段读取状态。如果输出管道提前关闭，命令在标准错误流报告写入失败并退出 `2`。
+
 ## 比较规则与输入边界
 
 - 输入是 UTF-8 编码的平铺 JSON 对象，键为消息 ID，值为 ICU MessageFormat 字符串。识别 BOM，拒绝重复的解码后键。CLI 每份文件上限 2 MiB，核心库上限 2,097,152 个 UTF-16 码元，每份目录最多 20,000 条消息。
@@ -91,10 +93,11 @@ moon test --target native --frozen
 moon build --target js --release --frozen
 node scripts/smoke.mjs
 node scripts/verify_unicode.mjs
+node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照用 Node.js 的属性数据验证 63,494 个字符。打包验证需要 Python 3.12，会从源码 ZIP 重新编译 CLI、复跑示例，并在独立 MoonBit 模块中验证公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 堆上限下，对两种 JSON 格式分别验证 96,000 条诊断。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Stream batch results one target at a time and respect stdout backpressure.
+- Return exit status `2` if the output pipe closes and the CLI cannot deliver a report.
+- Verify 96,000 diagnostics under a 64 MiB Node.js heap in each JSON format.
+- Restrict source archives built from a Git checkout to tracked files and rebuild the filtered package before publishing it.
+
 ## 0.5.0
 
 - Normalize ICU formatter case and reject invalid positional indices, spaced `offset:` tokens and integers outside the portable exact range.

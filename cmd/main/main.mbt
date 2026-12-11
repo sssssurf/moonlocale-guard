@@ -39,11 +39,24 @@ extern "js" fn cli_error(message : String) -> Unit =
 
 ///|
 extern "js" fn print_line(message : String) -> Unit =
-  #| (message) => { console.log(message); }
+  #| (message) => { process.stdout.write(message + '\n'); }
+
+///|
+extern "js" fn watch_output() -> Unit =
+  #| () => {
+  #|   let reported = false;
+  #|   process.stdout.on('error', (error) => {
+  #|     process.exitCode = 2;
+  #|     if (!reported) {
+  #|       reported = true;
+  #|       console.error(`Cannot write report (${error.code || 'unknown error'})`);
+  #|     }
+  #|   });
+  #| }
 
 ///|
 extern "js" fn set_exit_code(code : Int32) -> Unit =
-  #| (code) => { process.exitCode = code; }
+  #| (code) => { process.exitCode = process.stdout.errored ? 2 : code; }
 
 ///|
 priv suberror FileError {
@@ -252,15 +265,17 @@ fn diagnostic_status(diagnostics : Array[@guard.LocatedDiagnostic]) -> Int32 {
 
 ///|
 fn main {
+  watch_output()
   let args = @env.args()
-  let status = match args[2:] {
+  match args[2:] {
     ["--help"] | ["-h"] => {
       print_line(usage)
-      0
+      set_exit_code(0)
     }
-    ["check", source, target] => run_check(source, target, "text")
+    ["check", source, target] =>
+      set_exit_code(run_check(source, target, "text"))
     ["check", source, target, "--format", "text" | "json" | "json-v2" as format] =>
-      run_check(source, target, format)
+      set_exit_code(run_check(source, target, format))
     [
       "check-many",
       "--format",
@@ -274,8 +289,7 @@ fn main {
       !targets.is_empty() => run_batch(source, targets, "text")
     _ => {
       cli_error(usage)
-      2
+      set_exit_code(2)
     }
   }
-  set_exit_code(status)
 }
