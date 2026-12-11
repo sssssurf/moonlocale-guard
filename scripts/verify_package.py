@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,16 +27,29 @@ test "load the packaged API and map a missing argument" {
 
 
 def restrict_to_tracked(raw, output):
-    """Keep only tracked members before rebuilding the deliverable archive."""
+    """Write the tracked package members in a consistent ZIP format."""
     if not (ROOT / ".git").exists():
         return raw
 
-    paths = subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=ROOT)
-    tracked = set(paths.decode("utf-8").split("\0"))
+    paths = subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=ROOT)
+    tracked = {}
+    for record in paths.decode("utf-8").split("\0"):
+        if not record:
+            continue
+        metadata, name = record.split("\t", 1)
+        mode, _, stage = metadata.split()
+        if stage != "0":
+            raise RuntimeError(f"Cannot package an unresolved file: {name}")
+        tracked[name] = int(mode, 8)
+
     with ZipFile(raw) as source_archive, ZipFile(output, "w") as filtered:
-        for entry in source_archive.infolist():
-            if entry.filename in tracked and not entry.is_dir():
-                filtered.writestr(entry, source_archive.read(entry))
+        names = sorted(name for name in source_archive.namelist() if name in tracked)
+        for name in names:
+            # Fixed timestamps and stored entries avoid filesystem and compressor differences.
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = tracked[name] << 16
+            filtered.writestr(entry, source_archive.read(name))
     return output
 
 
