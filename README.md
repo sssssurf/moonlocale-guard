@@ -41,6 +41,8 @@ moon run cmd/main -- check examples/locations/en.json examples/locations/zh-brok
 
 发现 JSON 或消息语法错误时，命令会输出所选格式的诊断。单文件的 `json-v2` 模式遇到文件读取失败时仍输出 JSON，`status` 为 `2`，并按失败的输入提供 `source_io_error` 或 `target_io_error`。文本和 JSON v1 模式的单文件读取错误走标准错误流。命令参数错误走标准错误流。终端文本将控制字符、方向控制和 Unicode 换行显示为转义，结构化报告保留原始消息 ID。
 
+若一侧 JSON 无效，另一侧仍可报告 ICU 消息语法错误。只有两侧 JSON 都可解析时，才比较消息契约。JSON 字符串的诊断会标出非法转义字母、错误的十六进制数字、未配对的代理项转义或原始控制字符。缺少结束引号时，诊断指向文件末尾。
+
 ## 同一源资源检查多种译文
 
 `check-many` 读取并解析源文一次，按参数顺序返回各译文的独立结果。下面的中文译文通过，俄语译文只在 `n:few` 缺少 `cart`。将 `ru-broken.json` 换成 `ru-fixed.json` 后，两份译文都通过。
@@ -97,7 +99,7 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 堆上限下，对两种 JSON 格式分别验证 96,000 条诊断。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖五组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 老生代堆上限下，对两种 JSON 格式分别验证 96,000 条诊断。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。CI 还比对同一提交在两平台干净检出后生成的 ZIP 校验值。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 
