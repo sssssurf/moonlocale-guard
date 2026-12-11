@@ -26,23 +26,41 @@ test "load the packaged API and map a missing argument" {
 '''
 
 
+def restrict_to_tracked(raw, output):
+    """Keep only tracked members before rebuilding the deliverable archive."""
+    if not (ROOT / ".git").exists():
+        return raw
+
+    paths = subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=ROOT)
+    tracked = set(paths.decode("utf-8").split("\0"))
+    with ZipFile(raw) as source_archive, ZipFile(output, "w") as filtered:
+        for entry in source_archive.infolist():
+            if entry.filename in tracked and not entry.is_dir():
+                filtered.writestr(entry, source_archive.read(entry))
+    return output
+
+
 def main():
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', manifest, re.M)
     if version is None:
         raise RuntimeError("Expected a release version in moon.mod")
     version = version[1]
-    subprocess.run(["moon", "package", "--frozen"], cwd=ROOT, check=True)
     build = (ROOT / "_build").resolve()
-    archive = build / "publish" / f"sssssurf-moonlocale-guard-{version}.zip"
+    build.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="package-review-", dir=build) as scratch:
         directory = Path(scratch).resolve()
         if directory.parent != build:
             raise RuntimeError("Unexpected package verification directory")
+        output = directory / "package-output"
+        subprocess.run(["moon", "package", "--frozen", "--target-dir", str(output)], cwd=ROOT, check=True)
+        raw = output / "publish" / f"sssssurf-moonlocale-guard-{version}.zip"
+        archive = restrict_to_tracked(raw, directory / raw.name)
         extracted = directory / "package"
         with ZipFile(archive) as source_archive:
-            required = {"moon.mod", "pkg.generated.mbti", "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs"}
-            missing = required - set(source_archive.namelist())
+            required = {"moon.mod", "pkg.generated.mbti", "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs", "scripts/verify_batch.mjs"}
+            members = {entry.filename for entry in source_archive.infolist() if not entry.is_dir()}
+            missing = required - members
             if missing:
                 raise RuntimeError(f"Source archive is missing {sorted(missing)}")
             source_archive.extractall(extracted)
@@ -58,9 +76,14 @@ def main():
         (consumer / "moon.pkg").write_text(f'import {{ "{MODULE}" @guard, }} for "test"\n', encoding="utf-8")
         (consumer / "consumer_test.mbt").write_text(CONSUMER_TEST, encoding="utf-8")
         subprocess.run(["moon", "test", "--target", "js", "--frozen", "."], cwd=consumer, check=True)
-    with archive.open("rb") as source:
-        digest = file_digest(source, "sha256").hexdigest()
-    archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+        with archive.open("rb") as packed:
+            digest = file_digest(packed, "sha256").hexdigest()
+        checksum = archive.with_suffix(".zip.sha256")
+        checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+        publish = build / "publish"
+        publish.mkdir(exist_ok=True)
+        archive.replace(publish / archive.name)
+        checksum.replace(publish / checksum.name)
     print(f"Archived CLI and packaged consumer passed for {MODULE}@{version}\nSHA-256 {digest}")
 
 
