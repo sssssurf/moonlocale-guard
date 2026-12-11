@@ -175,6 +175,17 @@ try {
   const syntax = batchReport(sourcePath, [targetPath, sourcePath], 2);
   assert.deepEqual(syntax.results.map(result => result.status), [2, 0]);
   assert.deepEqual(syntax.results[0].diagnostics.map(d => d.code), ['invalid_pattern']);
+  writeFileSync(sourcePath, '{');
+  const independent = batchReport(sourcePath, [targetPath, base], 2);
+  assert.deepEqual(independent.results.map(row => row.diagnostics.map(d => [d.side, d.code])), [
+    [['source', 'invalid_catalog'], ['target', 'invalid_pattern']],
+    [['source', 'invalid_catalog']],
+  ]);
+  writeFileSync(sourcePath, '{"id":"ok"}');
+  writeFileSync(targetPath, '\uFEFF{\r\n  "id":"😀\\q"\r\n}');
+  assert.deepEqual(locatedReport(sourcePath, targetPath, 2).map(row => [row.diagnostic.code, row.at]), [
+    ['invalid_catalog', { line: 2, column: 11 }],
+  ]);
   writeFileSync(targetPath, Buffer.from([0xc3, 0x28]));
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
   const missing = join(workspace, 'missing');

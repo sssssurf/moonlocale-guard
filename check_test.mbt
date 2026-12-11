@@ -188,10 +188,40 @@ test "preserves side and ordering of cached source syntax errors" {
   ])
   assert_eq(prepared.check("[]").map(d => (d.side, d.code)), [
     ("target", "invalid_catalog"),
+    ("source", "invalid_pattern"),
   ])
   assert_eq(prepared.check("{}").map(d => d.code), [
     "missing_message", "invalid_pattern", "missing_message",
   ])
+}
+
+///|
+test "reports pattern errors on the readable side of an invalid catalog" {
+  let invalid_catalog = "{"
+  let readable = "{\r\n  \"z\":\"{bad\",\r\n  \"ok\":\"{name}\",\r\n  \"a\":\"😀\\n{bad\"\r\n}"
+  for
+    (source, target, broken, readable_side) in [
+      (invalid_catalog, readable, "source", "target"),
+      (readable, invalid_catalog, "target", "source"),
+    ] {
+    let prepared = @moonlocale-guard.PreparedSource::new(source)
+    let findings = prepared.check_located(target)
+    assert_eq(
+      findings.map(row => {
+        let d = row.diagnostic
+        (d.side, d.code, d.key, row.at.map(at => (at.line, at.column)))
+      }),
+      [
+        (broken, "invalid_catalog", None, Some((1, 2))),
+        (readable_side, "invalid_pattern", Some("a"), Some((4, 15))),
+        (readable_side, "invalid_pattern", Some("z"), Some((2, 12))),
+      ],
+    )
+    assert_eq(
+      prepared.check(target).map(d => d.code),
+      findings.map(row => row.diagnostic.code),
+    )
+  }
 }
 
 ///|
@@ -229,6 +259,33 @@ test "locates raw syntax failures and reference-only missing keys" {
     missing[0].reference_at.map(at => (at.line, at.column)),
     Some((2, 3)),
   )
+}
+
+///|
+test "locates invalid JSON string characters in original code-point columns" {
+  let prepared = @moonlocale-guard.PreparedSource::new("{}")
+  for
+    (token, column) in [
+      ("\"😀\\q\":\"text\"", 6),
+      ("\"id\":\"😀\\q\"", 11),
+      ("\"id\":\"😀\\u12Z4\"", 14),
+      ("\"id\":\"😀\\uDC00\"", 10),
+      ("\"id\":\"😀\\uD800x\"", 10),
+      ("\"id\":\"😀\ttext\"", 10),
+      ("\"id\":\"😀\ntext\"", 10),
+    ] {
+    let target = "\uFEFF{\r\n  " + token + "\r\n}"
+    let findings = prepared.check_located(target)
+    assert_eq(findings.length(), 1)
+    assert_eq(findings[0].diagnostic.code, "invalid_catalog")
+    assert_eq(findings[0].at.map(at => (at.line, at.column)), Some((2, column)))
+  }
+  for
+    (text, column) in [("{\r  \"id\":\"😀", 10), ("{\r  \"id\":\"😀\\", 11)] {
+    let result = prepared.check_located(text)
+    assert_eq(result[0].diagnostic.code, "invalid_catalog")
+    assert_eq(result[0].at.map(at => (at.line, at.column)), Some((2, column)))
+  }
 }
 
 ///|
