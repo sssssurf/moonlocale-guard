@@ -6,17 +6,74 @@ priv struct CatalogEntry {
 }
 
 ///|
+let invalid_json_string : String = "Invalid JSON string escape or character"
+
+///|
+fn Cursor::json_hex_quad(self : Cursor) -> Int32 raise InputProblem {
+  let mut value = 0
+  for _ in 0..<4 {
+    let char = self.peek()
+    let digit = match char {
+      '0'..<='9' => char.to_int() - '0'.to_int()
+      'a'..<='f' => char.to_int() - 'a'.to_int() + 10
+      'A'..<='F' => char.to_int() - 'A'.to_int() + 10
+      _ => raise self.problem(invalid_json_string)
+    }
+    value = (value << 4) + digit
+    self.index += 1
+  }
+  value
+}
+
+///|
+// The standard parser decodes valid strings. Only after it rejects a token
+// do we scan that token again to identify the offending raw code point.
+fn Cursor::locate_json_string_error(
+  self : Cursor,
+  start : Int32,
+) -> Unit raise InputProblem {
+  let end = self.index - 1
+  self.index = start + 1
+  while self.index < end {
+    if self.take('\\') {
+      let escape_position = self.index
+      match self.peek() {
+        '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => self.index += 1
+        'u' => {
+          self.index += 1
+          match self.json_hex_quad() {
+            0xD800..<=0xDBFF => {
+              guard self.take('\\') &&
+                self.take('u') &&
+                self.json_hex_quad() is (0xDC00..<=0xDFFF) else {
+                raise InputProblem(escape_position, invalid_json_string)
+              }
+            }
+            0xDC00..<=0xDFFF =>
+              raise InputProblem(escape_position, invalid_json_string)
+            _ => ()
+          }
+        }
+        _ => raise self.problem(invalid_json_string)
+      }
+    } else {
+      guard self.peek() >= ' ' else { raise self.problem(invalid_json_string) }
+      self.index += 1
+    }
+  }
+}
+
+///|
 fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
   let start = self.index
   self.expect('"')
   while !self.done() {
     if self.take('"') {
       let value = @json.parse(self.slice(start)[:]) catch {
-        _ =>
-          raise InputProblem(
-            start + 1,
-            "Invalid JSON string escape or character",
-          )
+        _ => {
+          self.locate_json_string_error(start)
+          raise InputProblem(start + 1, invalid_json_string)
+        }
       }
       match value {
         String(text) => return text
@@ -28,7 +85,7 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
     }
     self.index += 1
   }
-  raise InputProblem(start + 1, "Unterminated JSON string")
+  raise self.problem("Unterminated JSON string")
 }
 
 ///|

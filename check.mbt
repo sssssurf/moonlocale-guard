@@ -299,6 +299,18 @@ fn Comparison::read_pattern(
 }
 
 ///|
+fn report_pattern_errors(
+  entries : Map[String, CatalogEntry],
+  side : String,
+  diagnostics : Array[Diagnostic],
+) -> Unit {
+  for key in sorted_keys(entries) {
+    let comparison : Comparison = { key, diagnostics, }
+    ignore(comparison.read_pattern(entries.get(key), side))
+  }
+}
+
+///|
 /// A parsed source catalog that can be compared against multiple translations.
 pub struct PreparedSource {
   priv source : CatalogInput
@@ -353,6 +365,12 @@ fn compare_catalogs(
   let source = read_catalog(source.catalog, "source", diagnostics)
   let target = read_catalog(target.catalog, "target", diagnostics)
   guard (source, target) is (Some(source), Some(target)) else {
+    if source is Some(entries) {
+      report_pattern_errors(entries, "source", diagnostics)
+    }
+    if target is Some(entries) {
+      report_pattern_errors(entries, "target", diagnostics)
+    }
     return diagnostics
   }
   for key in union_keys(source, target) {

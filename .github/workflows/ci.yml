@@ -64,3 +64,27 @@ jobs:
             _build/publish/sssssurf-moonlocale-guard-*.zip
             _build/publish/sssssurf-moonlocale-guard-*.zip.sha256
           if-no-files-found: error
+
+  compare-archives:
+    name: Compare Linux and Windows source archives
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: moonlocale-guard-source-*
+          path: source-archives
+      - name: Check both published hashes and compare the ZIPs
+        shell: pwsh
+        run: |
+          $hashes = foreach ($platform in 'Linux', 'Windows') {
+            $folder = "source-archives/moonlocale-guard-source-$platform"
+            $zip = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.zip')
+            if ($zip.Count -ne 1) { throw "Expected one source archive for $platform" }
+            $actual = (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash
+            $recorded = ((Get-Content -LiteralPath ($zip[0].FullName + '.sha256') -Raw) -split '\s+')[0]
+            if ($actual -ne $recorded) { throw "Checksum mismatch for $platform" }
+            $actual
+          }
+          if ($hashes[0] -ne $hashes[1]) { throw 'Source archives differ across platforms' }
+          Write-Output "Verified identical source archives with SHA-256 $($hashes[0])"

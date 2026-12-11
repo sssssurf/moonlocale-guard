@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Report ICU syntax errors from the readable catalog when its counterpart contains invalid JSON.
+- Point invalid JSON string diagnostics to the offending character, escape, or end of input.
+- Produce identical tracked source ZIPs from clean Linux and Windows checkouts and compare both checksums in CI.
+
 ## 0.6.0
 
 - Stream batch results one target at a time and respect stdout backpressure.

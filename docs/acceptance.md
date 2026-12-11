@@ -62,11 +62,11 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 27 项测试。发布版 CLI 覆盖五个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 29 项测试。发布版 CLI 覆盖五个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。新增回归覆盖混合 JSON 与 ICU 错误，以及包含表情、转义、BOM 和多种换行时的错误坐标。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
 
-批量压力测试为 Node.js 设置 64 MiB 堆上限，用较慢的管道接收两种 JSON 报告。每次运行包含 24 份译文、96,000 条诊断和一个读取失败项，并检查目标顺序和汇总状态。另有两条用例提前关闭管道，核对单文件和批量命令均退出 `2`。
+批量压力测试为 Node.js 设置 64 MiB 老生代堆上限，用较慢的管道接收两种 JSON 报告。每次运行包含 24 份译文、96,000 条诊断和一个读取失败项，并检查目标顺序和汇总状态。另有两条用例提前关闭管道，核对单文件和批量命令均退出 `2`。
 
-打包验证需要 Python 3.12。在 Git 检出目录运行时，只有已跟踪的文件可以进入交付 ZIP。脚本从输出 ZIP 重建 CLI、复跑示例、在独立 MoonBit 模块测试公开接口并生成 SHA-256。CI 提供两平台的源码包和校验文件。
+打包验证需要 Python 3.12。在 Git 检出目录运行时，只有已跟踪的文件可以进入交付 ZIP。脚本从输出 ZIP 重建 CLI、复跑示例、在独立 MoonBit 模块测试公开接口并生成 SHA-256。CI 提供两平台的源码包和校验文件，并验证从同一提交干净检出的两份 ZIP 哈希一致。
 
 ## 3. 对照项目验收项
 
