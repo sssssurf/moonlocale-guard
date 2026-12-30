@@ -4,7 +4,7 @@
 
 ## 1. 从公开仓库运行
 
-需要 MoonBit 工具链和 Node.js 24。以下命令从公开仓库克隆后运行。
+复验环境使用 MoonBit `1.0.0-rc1`（`moon 0.1.20261126`）和 Node.js 24。以下命令从公开仓库克隆后运行。
 
 ```sh
 git clone https://github.com/sssssurf/moonlocale-guard.git
@@ -47,6 +47,13 @@ moon run cmd/main -- check examples/unicode/en.json examples/unicode/zh-broken.j
 moon run cmd/main -- check examples/cart/en.json examples/cart/missing.json --format json-v2
 ```
 
+检查发票示例时，第一条命令应退出 `2`，报告 `invoice.total` 的 `role:staff / n:other` 分支中存在不支持的格式名 `numbr`。第 2 行第 90 列指向这个单词的首字母。第二条命令使用已改为 `number` 的译文，应退出 `0`。
+
+```sh
+moon run cmd/main -- check --format json-v2 examples/invoice/en.json examples/invoice/zh-broken.json
+moon run cmd/main -- check --format json-v2 examples/invoice/en.json examples/invoice/zh-fixed.json
+```
+
 ## 2. 复跑自动检查
 
 ```sh
@@ -62,9 +69,9 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 29 项测试。发布版 CLI 覆盖五个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。新增回归覆盖混合 JSON 与 ICU 错误，以及包含表情、转义、BOM 和多种换行时的错误坐标。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 31 项测试。发布版 CLI 覆盖六个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。新增回归覆盖混合 JSON 与 ICU 错误，以及包含表情、转义、BOM 和多种换行时的错误坐标。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
 
-批量压力测试为 Node.js 设置 64 MiB 老生代堆上限，用较慢的管道接收两种 JSON 报告。每次运行包含 24 份译文、96,000 条诊断和一个读取失败项，并检查目标顺序和汇总状态。另有两条用例提前关闭管道，核对单文件和批量命令均退出 `2`。
+批量压力测试为 Node.js 设置 64 MiB 老生代堆上限，用较慢的管道接收两种 JSON 报告。每次运行包含 24 份译文、96,000 条诊断和一个读取失败项，并检查目标顺序和汇总状态。同一内存设置下，还用单份包含 20,000 条缺失变量诊断的目录，核对两种 JSON 格式在单文件和批量命令中的每个消息 ID 和诊断码。另有两条用例提前关闭管道，核对单文件和批量命令均退出 `2`。
 
 打包验证需要 Python 3.12。在 Git 检出目录运行时，只有已跟踪的文件可以进入交付 ZIP。脚本从输出 ZIP 重建 CLI、复跑示例、在独立 MoonBit 模块测试公开接口并生成 SHA-256。CI 提供两平台的源码包和校验文件，并验证从同一提交干净检出的两份 ZIP 哈希一致。
 
@@ -74,7 +81,7 @@ Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 29 项�
 | --- | --- |
 | MoonBit 为主要实现 | JSON 与 ICU 解析、分支比较和 CLI 控制逻辑采用 MoonBit。Node.js 提供文件读写环境。 [解析器](../pattern.mbt) · [比较器](../check.mbt) · [命令行入口](../cmd/main/main.mbt) |
 | 公开、可追踪 | 设计、实现、样例、验证脚本和文档的变更可从提交记录与 PR 查看。 [提交记录](https://github.com/sssssurf/moonlocale-guard/commits/main/) · [PR 记录](https://github.com/sssssurf/moonlocale-guard/pulls?q=is%3Apr) |
-| 能运行、有必要测试 | README 提供五组修复前后示例。CI 编译 CLI、执行测试、对照 Unicode 属性，再从源码包验证程序和库。 [README](../README.md) · [CI 配置](../.github/workflows/ci.yml) |
+| 能运行、有必要测试 | README 提供六组修复前后示例。CI 编译 CLI、执行测试、对照 Unicode 属性，再从源码包验证程序和库。 [README](../README.md) · [CI 配置](../.github/workflows/ci.yml) |
 | 实质工作 | 版本记录覆盖分支比较、多语种批量检查、原始文件定位及 Unicode 名称兼容。 [更新记录](../CHANGELOG.md) |
 | 开源合规 | Apache-2.0 许可及 ICU、Unicode、FormatJS、JSON 参考均可查。 [许可证](../LICENSE) · [参考说明](design.md#支持范围与参考) |
 | AI 辅助可解释 | 可以用下面的规则说明 `few` 的源文参照及两边的行列。 [设计说明](design.md) |
