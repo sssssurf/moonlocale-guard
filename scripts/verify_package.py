@@ -2,9 +2,11 @@
 
 from hashlib import file_digest
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile, ZipInfo
 
 
@@ -28,6 +30,9 @@ test "load the packaged API and map a missing argument" {
   assert_eq(row.diagnostic.code, "invalid_pattern")
   assert_eq(row.diagnostic.path, ["role:other"])
   assert_eq(row.diagnostic.side, "source")
+  assert_eq(broken.lint()[0].diagnostic.path, ["role:other"])
+  assert_eq(@guard.lint(target).length(), 0)
+  assert_eq(@guard.lint("[]", as_target=true)[0].diagnostic.side, "target")
 }
 '''
 
@@ -79,6 +84,21 @@ def restrict_to_tracked(raw, output):
     return output
 
 
+def verify_document_links(archive, members):
+    """Check relative inline links against the ZIP, even on case-insensitive hosts."""
+    for name in sorted(members):
+        if not name.endswith(".md"):
+            continue
+        text = archive.read(name).decode("utf-8")
+        for link in re.findall(r"\]\(([^)]+)\)", text):
+            url = urlsplit(link)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(url.path)))
+            if target not in members:
+                raise RuntimeError(f"Missing package link in {name}: {link}")
+
+
 def main():
     manifest = (ROOT / "moon.mod").read_text(encoding="utf-8")
     version = re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', manifest, re.M)
@@ -102,6 +122,7 @@ def main():
             missing = required - members
             if missing:
                 raise RuntimeError(f"Source archive is missing {sorted(missing)}")
+            verify_document_links(source_archive, members)
             source_archive.extractall(extracted)
         interface = extracted / INTERFACE
         packaged_api = interface.read_bytes()

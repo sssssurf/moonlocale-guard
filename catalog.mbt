@@ -1,8 +1,24 @@
 ///|
 priv struct CatalogEntry {
   position : Int32
-  pattern : Result[Scope, PatternProblem]
+  pattern : EntryPattern
   offsets : MessageOffsets
+}
+
+///|
+// Only the source survives multiple comparisons. Keep target text until its
+// ID is visited, then release the temporary syntax tree after comparing it.
+priv enum EntryPattern {
+  Compiled(Result[Scope, PatternProblem])
+  Unparsed(String)
+}
+
+///|
+fn EntryPattern::read(self : EntryPattern) -> Result[Scope, PatternProblem] {
+  match self {
+    Compiled(result) => result
+    Unparsed(text) => parse_pattern(text)
+  }
 }
 
 ///|
@@ -98,6 +114,7 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
 ///|
 fn Cursor::catalog(
   cursor : Cursor,
+  prepare~ : Bool,
 ) -> Map[String, CatalogEntry] raise InputProblem {
   ignore(cursor.take('\uFEFF'))
   cursor.skip_space()
@@ -123,7 +140,11 @@ fn Cursor::catalog(
       let start = cursor.index + 2
       let content = cursor.offset + 1
       let text = cursor.json_string()
-      let pattern = parse_pattern(text)
+      let pattern = if prepare {
+        Compiled(parse_pattern(text))
+      } else {
+        Unparsed(text)
+      }
       let offsets = message_offsets(
         cursor.text[content:cursor.offset - 1],
         start,
@@ -151,7 +172,7 @@ priv struct CatalogInput {
 }
 
 ///|
-fn CatalogInput::parse(text : String) -> CatalogInput {
+fn CatalogInput::parse(text : String, prepare~ : Bool = false) -> CatalogInput {
   guard text.length() <= 2_097_152 else {
     return {
       catalog: Err(
@@ -161,6 +182,6 @@ fn CatalogInput::parse(text : String) -> CatalogInput {
     }
   }
   let cursor = Cursor::new(text)
-  let catalog = Ok(cursor.catalog()) catch { error => Err(error) }
+  let catalog = Ok(cursor.catalog(prepare~)) catch { error => Err(error) }
   { catalog, lines: file_lines(text), }
 }

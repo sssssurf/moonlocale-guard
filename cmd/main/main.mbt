@@ -2,7 +2,8 @@
 let usage : String =
   #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json|json-v2]
   #|       moonlocale-guard check-many SOURCE.json TARGET.json [TARGET.json ...] [--format text|json|json-v2]
-  #|Both commands also accept --format before the file paths.
+  #|       moonlocale-guard lint CATALOG.json [--format text|json|json-v2]
+  #|All commands also accept --format before the file paths.
 
 ///|
 extern "js" fn read_file(path : String) -> String =
@@ -194,88 +195,73 @@ fn write_report(parts : Iter[String]) -> Unit {
 }
 
 ///|
-fn single_io_report(
+fn run_single(
   source_path : String,
-  target_path : String,
-  source_error? : String,
-  target_error? : String,
-) -> Json {
-  let report = {
-    "version": Json::number(2),
-    "source_path": Json::string(source_path),
-    "target_path": Json::string(target_path),
-    "status": Json::number(2),
-    "diagnostics": Json::array([]),
-  }
-  if source_error is Some(error) {
-    report["source_io_error"] = Json::string(error)
-  }
-  if target_error is Some(error) {
-    report["target_io_error"] = Json::string(error)
-  }
-  Json::object(report)
-}
-
-///|
-fn run_check(
-  source_path : String,
-  target_path : String,
+  target_path : String?,
   format : String,
 ) -> Int32 {
   let source_input = read_catalog_for_check(source_path)
-  let target_input = read_catalog_for_check(target_path)
-  guard (source_input, target_input) is (Ok(source), Ok(target)) else {
-    let source_error = match source_input {
-      Err(error) => Some(error)
-      Ok(_) => None
+  let target_input = target_path.map(read_catalog_for_check)
+  let legacy = format == "json" && target_path is Some(_)
+  let mut errors = ""
+  if source_input is Err(error) {
+    errors += ",\"source_io_error\":" + Json::string(error).stringify()
+    if format == "text" || legacy {
+      cli_file_error(source_path, error)
     }
-    let target_error = match target_input {
-      Err(error) => Some(error)
-      Ok(_) => None
+  }
+  if (target_path, target_input) is (Some(path), Some(Err(error))) {
+    errors += ",\"target_io_error\":" + Json::string(error).stringify()
+    if format != "json-v2" {
+      cli_file_error(path, error)
     }
-    if format == "json-v2" {
-      let report = single_io_report(
-        source_path,
-        target_path,
-        source_error?,
-        target_error?,
-      )
-      print_line(report.stringify())
-    } else {
-      if source_error is Some(error) {
-        cli_file_error(source_path, error)
-      }
-      if target_error is Some(error) {
-        cli_file_error(target_path, error)
-      }
-    }
+  }
+  // Keep check's original v1 I/O contract: stderr only.
+  if legacy && errors != "" {
     return 2
   }
-  let diagnostics = @guard.PreparedSource::new(source).check_located(target)
-  let status = diagnostic_status(diagnostics)
+  let diagnostics = match (source_input, target_input) {
+    (Ok(source), Some(Ok(target))) =>
+      @guard.PreparedSource::new(source).check_located(target)
+    (Ok(source), _) => @guard.lint(source)
+    (Err(_), Some(Ok(target))) => @guard.lint(target, as_target=true)
+    _ => []
+  }
+  let status = if errors == "" { diagnostic_status(diagnostics) } else { 2 }
   if format == "text" {
-    if diagnostics.is_empty() {
-      print_line("OK: no translation contract differences")
-    } else {
+    if status == 0 {
+      print_line(
+        if target_path is None {
+          "OK: valid catalog syntax"
+        } else {
+          "OK: no translation contract differences"
+        },
+      )
+    } else if !diagnostics.is_empty() {
+      let target = target_path.unwrap_or(source_path)
       write_report(
         diagnostics
         .iter()
-        .map(item => text_diagnostic(item, source_path, target_path) + "\n"),
+        .map(item => text_diagnostic(item, source_path, target) + "\n"),
       )
     }
   } else {
     let located = format == "json-v2"
-    let header = if located {
-      let source = Json::string(source_path).stringify()
-      let target = Json::string(target_path).stringify()
-      "{\"version\":2,\"source_path\":\{source},\"target_path\":\{target},\"status\":\{status},\"diagnostics\":["
-    } else {
+    let header = if legacy {
       "{\"version\":1,\"diagnostics\":["
+    } else {
+      let version = if located { 2 } else { 1 }
+      let source = Json::string(source_path).stringify()
+      let target = match target_path {
+        Some(path) => ",\"target_path\":" + Json::string(path).stringify()
+        None => ""
+      }
+      "{\"version\":\{version},\"source_path\":\{source}\{target},\"status\":\{status},\"diagnostics\":["
     }
     write_report(
       Iter::singleton(header)
       .concat(json_diagnostics(diagnostics, located))
-      .concat(Iter::singleton("]}\n")),
+      .concat(Iter::singleton("]\{errors}}\n")),
     )
   }
   status
@@ -307,8 +293,9 @@ fn run_command(command : String, args : ArrayView[String]) -> Unit {
     return
   }
   match (command, paths) {
+    ("lint", [path]) => set_exit_code(run_single(path, None, format))
     ("check", [source, target]) =>
-      set_exit_code(run_check(source, target, format))
+      set_exit_code(run_single(source, Some(target), format))
     ("check-many", [source, .. targets]) if !targets.is_empty() =>
       run_batch(source, targets, format)
     _ => {

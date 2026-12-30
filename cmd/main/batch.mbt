@@ -27,6 +27,7 @@ extern "js" fn write_report_chunks(next : () -> String) -> Unit =
 fn check_target(
   source : @guard.PreparedSource,
   target_path : String,
+  source_errors : () -> Array[@guard.LocatedDiagnostic],
 ) -> TargetReport {
   let text = read_catalog(target_path) catch {
     FileError(message) =>
@@ -34,7 +35,7 @@ fn check_target(
         target_path,
         status: 2,
         io_error: Some(message),
-        diagnostics: [],
+        diagnostics: source_errors(),
       }
   }
   let diagnostics = source.check_located(text)
@@ -65,9 +66,9 @@ fn TargetReport::text(
   source_path : String,
 ) -> Iter[String] {
   let path = terminal_text(Json::string(self.target_path).stringify())
-  let header = "\{path} (status \{self.status})\n"
+  let mut header = "\{path} (status \{self.status})\n"
   if self.io_error is Some(message) {
-    return Iter::singleton(header + "  \{terminal_text(message)}\n")
+    header += "  \{terminal_text(message)}\n"
   }
   Iter::singleton(header).concat(
     self.diagnostics
@@ -106,11 +107,22 @@ fn run_batch(
     }
   }
   let source = @guard.PreparedSource::new(source_text)
+  // Compute source-only diagnostics once, and only for unreadable targets.
+  let mut cached = None
+  let source_errors = fn() {
+    if cached is Some(rows) {
+      rows
+    } else {
+      let rows = source.lint()
+      cached = Some(rows)
+      rows
+    }
+  }
   let mut status = 0
   let results = targets
     .iter()
     .mapi(fn(index, path) {
-      let result = check_target(source, path)
+      let result = check_target(source, path, source_errors)
       status = status.max(result.status)
       if !structured {
         result.text(source_path)

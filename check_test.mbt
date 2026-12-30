@@ -12,6 +12,68 @@ fn compare(
 }
 
 ///|
+test "lint checks one catalog without introducing comparison diagnostics" {
+  assert_eq(@moonlocale-guard.lint("{}").length(), 0)
+  assert_eq(
+    @moonlocale-guard.lint(catalog("{n,plural,other {#}} {user}")).length(),
+    0,
+  )
+  let source = "{\"z\":\"{bad\",\"valid\":\"{ok}\",\"a\":\"{x, bogus}\"}"
+  let rows = @moonlocale-guard.lint(source)
+  assert_eq(rows.map(row => (row.diagnostic.key, row.diagnostic.code)), [
+    (Some("a"), "invalid_pattern"),
+    (Some("z"), "invalid_pattern"),
+  ])
+  for row in rows {
+    assert_eq(row.diagnostic.side, "source")
+    assert_true(row.reference_at is None)
+    assert_eq(row.diagnostic.reference_position, None)
+  }
+}
+
+///|
+test "lint rejects a duplicate decoded key before reporting ICU errors" {
+  let rows = @moonlocale-guard.lint(
+    "{\"a\":\"{bad\",\r\n \"\\u0061\":\"ok\"}",
+    as_target=true,
+  )
+  assert_eq(rows.length(), 1)
+  assert_eq(rows[0].diagnostic.code, "invalid_catalog")
+  assert_eq(rows[0].diagnostic.side, "target")
+  assert_eq(rows[0].at.map(at => (at.line, at.column)), Some((2, 2)))
+}
+
+///|
+test "lint retains original escaped positions and cached paths are independent" {
+  let source = "\uFEFF{\r\n\"x\":\"😀\\n{r,select,other {{v, \\u0062ad}}}\"\r\n}"
+  let prepared = @moonlocale-guard.PreparedSource::new(source)
+  let first = prepared.lint()[0]
+  assert_eq(first.diagnostic.path, ["r:other"])
+  assert_eq(first.at.map(at => (at.line, at.column)), Some((2, 30)))
+  first.diagnostic.path.push("changed")
+  assert_eq(prepared.lint()[0].diagnostic.path, ["r:other"])
+  assert_true(
+    prepared.check_located(source)[0].at == @moonlocale-guard.lint(source)[0].at,
+  )
+}
+
+///|
+test "lazy comparison preserves errors across valid, invalid and repeated targets" {
+  let prepared = @moonlocale-guard.PreparedSource::new(
+    catalog("{r,select,other {{v}}}"),
+  )
+  for _ in 0..<2 {
+    assert_eq(
+      prepared.check(catalog("{r,select,other {}}"))[0].code,
+      "missing_argument",
+    )
+    assert_eq(prepared.check(catalog("{r,select,other {{v}}}")).length(), 0)
+    assert_eq(prepared.check(catalog("{bad"))[0].code, "invalid_pattern")
+    assert_eq(prepared.lint().length(), 0)
+  }
+}
+
+///|
 test "allows reordering, repeated placeholders, different styles and quoted braces" {
   let source = "Hi {name}, you've earned {amount, number, integer}. '{literal}'"
   let target = "{amount, number, :: currency/USD}，你好 {name} {name}。'{isn''t}'"
