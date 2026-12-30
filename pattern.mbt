@@ -21,13 +21,13 @@ fn is_digit(char : Char) -> Bool {
 
 ///|
 fn Cursor::name(self : Cursor) -> String raise InputProblem {
-  let start = self.index
+  let start = self.offset
   guard is_icu_name_char(self.peek()) else {
     raise self.problem("Expected an ICU argument name, formatter or branch key")
   }
-  self.index += 1
+  self.advance()
   while is_icu_name_char(self.peek()) {
-    self.index += 1
+    self.advance()
   }
   self.slice(start)
 }
@@ -46,9 +46,9 @@ fn Cursor::integer(
   while self.take('0') {
     ()
   }
-  let first_significant = self.index
+  let first_significant = self.offset
   while is_digit(self.peek()) {
-    self.index += 1
+    self.advance()
   }
   let magnitude = self.slice(first_significant)
   let exact_limit = "9007199254740991"
@@ -72,7 +72,7 @@ fn Cursor::integer(
 
 ///|
 fn Cursor::skip_quoted_text(self : Cursor, plural : Bool) -> Unit {
-  self.index += 1
+  self.advance()
   if self.take('\'') {
     return
   }
@@ -89,7 +89,7 @@ fn Cursor::finish_quote(self : Cursor) -> Bool {
         return true
       }
     } else {
-      self.index += 1
+      self.advance()
     }
   }
   false
@@ -107,19 +107,19 @@ fn Cursor::skip_style(self : Cursor) -> Unit raise InputProblem {
       '}' if nested == 0 => return
       '}' => {
         nested -= 1
-        self.index += 1
+        self.advance()
       }
       '{' => {
         nested += 1
-        self.index += 1
+        self.advance()
       }
       '\'' => {
-        self.index += 1
+        self.advance()
         if !self.take('\'') && !self.finish_quote() {
           raise self.problem("Unterminated quote in formatter style")
         }
       }
-      _ => self.index += 1
+      _ => self.advance()
     }
   }
 }
@@ -168,9 +168,9 @@ fn Cursor::scope(
         if scope.number is None {
           scope.number = Some(self.index + 1)
         }
-        self.index += 1
+        self.advance()
       }
-      _ => self.index += 1
+      _ => self.advance()
     }
   }
   scope
@@ -254,6 +254,7 @@ fn Cursor::selector(
   let mut offset = "0"
   if plural && is_icu_name_char(self.peek()) {
     let start = self.index
+    let start_offset = self.offset
     let word = self.name()
     if word == "offset" {
       guard self.take(':') else {
@@ -264,6 +265,7 @@ fn Cursor::selector(
       self.skip_pattern_space()
     } else {
       self.index = start
+      self.offset = start_offset
     }
   }
   let branches : Map[String, Scope] = Map([])

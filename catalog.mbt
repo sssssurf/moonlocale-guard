@@ -20,7 +20,7 @@ fn Cursor::json_hex_quad(self : Cursor) -> Int32 raise InputProblem {
       _ => raise self.problem(invalid_json_string)
     }
     value = (value << 4) + digit
-    self.index += 1
+    self.advance()
   }
   value
 }
@@ -31,9 +31,11 @@ fn Cursor::json_hex_quad(self : Cursor) -> Int32 raise InputProblem {
 fn Cursor::locate_json_string_error(
   self : Cursor,
   start : Int32,
+  start_offset : Int32,
   end : Int32,
 ) -> Unit raise InputProblem {
   self.index = start + 1
+  self.offset = start_offset + 1
   while self.index < end {
     if self.take('\\') {
       if self.done() {
@@ -41,9 +43,9 @@ fn Cursor::locate_json_string_error(
       }
       let escape_position = self.index
       match self.peek() {
-        '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => self.index += 1
+        '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => self.advance()
         'u' => {
-          self.index += 1
+          self.advance()
           match self.json_hex_quad() {
             0xD800..<=0xDBFF => {
               guard self.take('\\') &&
@@ -61,7 +63,7 @@ fn Cursor::locate_json_string_error(
       }
     } else {
       guard self.peek() >= ' ' else { raise self.problem(invalid_json_string) }
-      self.index += 1
+      self.advance()
     }
   }
 }
@@ -69,12 +71,13 @@ fn Cursor::locate_json_string_error(
 ///|
 fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
   let start = self.index
+  let start_offset = self.offset
   self.expect('"')
   while !self.done() {
     if self.take('"') {
-      let value = @json.parse(self.slice(start)[:]) catch {
+      let value = @json.parse(self.text[start_offset:self.offset]) catch {
         _ => {
-          self.locate_json_string_error(start, self.index - 1)
+          self.locate_json_string_error(start, start_offset, self.index - 1)
           raise InputProblem(start + 1, invalid_json_string)
         }
       }
@@ -86,9 +89,9 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
     if self.take('\\') && self.done() {
       break
     }
-    self.index += 1
+    self.advance()
   }
-  self.locate_json_string_error(start, self.index)
+  self.locate_json_string_error(start, start_offset, self.index)
   raise self.problem("Unterminated JSON string")
 }
 
@@ -117,10 +120,14 @@ fn Cursor::catalog(
       cursor.skip_space()
       cursor.expect(':')
       cursor.skip_space()
-      let start = cursor.index + 1
+      let start = cursor.index + 2
+      let content = cursor.offset + 1
       let text = cursor.json_string()
       let pattern = parse_pattern(text)
-      let offsets = message_offsets(cursor.chars, start, cursor.index - 1)
+      let offsets = message_offsets(
+        cursor.text[content:cursor.offset - 1],
+        start,
+      )
       entries[key] = { position, pattern, offsets, }
       cursor.skip_space()
       if cursor.take('}') {
@@ -155,5 +162,5 @@ fn CatalogInput::parse(text : String) -> CatalogInput {
   }
   let cursor = Cursor::new(text)
   let catalog = Ok(cursor.catalog()) catch { error => Err(error) }
-  { catalog, lines: file_lines(cursor.chars), }
+  { catalog, lines: file_lines(text), }
 }

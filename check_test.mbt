@@ -242,6 +242,33 @@ test "finds original positions across emoji, escapes, BOM and CRLF" {
 }
 
 ///|
+test "maps mixed-width JSON escapes across index checkpoints and at EOF" {
+  let mut prefix = ""
+  let mut raw_width = 0
+  for i in 0..<260 {
+    if i is (126 | 127 | 128 | 129 | 254 | 255 | 256 | 257) {
+      let source = "{\"x\":\"" + prefix + "\\u007bname}\"}"
+      let prepared = @moonlocale-guard.PreparedSource::new(source)
+      let d = prepared.check_located("{\"x\":\"ok\"}")[0]
+      assert_eq(d.diagnostic.reference_position, Some(i + 1))
+      assert_eq(d.reference_at.map(at => at.column), Some(7 + raw_width))
+      let incomplete = "{\"x\":\"" + prefix + "{\"}"
+      let bad = prepared.check_located(incomplete)[0]
+      assert_eq(bad.diagnostic.code, "invalid_pattern")
+      assert_eq(bad.at.map(at => at.column), Some(8 + raw_width))
+    }
+    let (token, width) = match i % 4 {
+      0 => ("😀", 1)
+      1 => ("\\n", 2)
+      2 => ("\\u4E2D", 6)
+      _ => ("\\uD83D\\uDE42", 12)
+    }
+    prefix += token
+    raw_width += width
+  }
+}
+
+///|
 test "locates raw syntax failures and reference-only missing keys" {
   let duplicate = "{\"alias\":\"Hi\",\r\"\\u0061lias\":\"again\"}"
   let invalid = @moonlocale-guard.PreparedSource::new(duplicate).check_located(

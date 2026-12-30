@@ -5,28 +5,36 @@ priv suberror InputProblem {
 
 ///|
 priv struct Cursor {
-  chars : Array[Char]
+  text : String
+  // UTF-16 offset for slicing and code-point index for public diagnostics.
+  mut offset : Int32
   mut index : Int32
 }
 
 ///|
 fn Cursor::new(text : String) -> Cursor {
-  { chars: text.to_array(), index: 0, }
+  { text, offset: 0, index: 0, }
 }
 
 ///|
 fn Cursor::done(self : Cursor) -> Bool {
-  self.index == self.chars.length()
+  self.offset == self.text.length()
 }
 
 ///|
 fn Cursor::peek(self : Cursor) -> Char {
-  self.chars.get(self.index).unwrap_or('\u0000')
+  self.text.get_char(self.offset).unwrap_or('\u0000')
+}
+
+///|
+fn Cursor::advance(self : Cursor) -> Unit {
+  self.offset += self.peek().utf16_len()
+  self.index += 1
 }
 
 ///|
 fn Cursor::slice(self : Cursor, start : Int32) -> String {
-  String::from_array(self.chars[start:self.index])
+  self.text[start:self.offset].to_owned()
 }
 
 ///|
@@ -37,14 +45,14 @@ fn Cursor::problem(self : Cursor, message : String) -> InputProblem {
 ///|
 fn Cursor::skip_space(self : Cursor) -> Unit {
   while self.peek() is (' ' | '\t' | '\r' | '\n') {
-    self.index += 1
+    self.advance()
   }
 }
 
 ///|
 fn Cursor::take(self : Cursor, char : Char) -> Bool {
   if self.peek() == char && !self.done() {
-    self.index += 1
+    self.advance()
     true
   } else {
     false
