@@ -28,6 +28,16 @@ moon run cmd/main -- lint examples/invoice/zh-fixed.json --format json-v2
 
 `lint` 只检查 JSON 结构和本工具支持的 ICU 语法。俄语购物车示例中缺少变量的译文仍符合语法，需用 `check` 或 `check-many` 与源文比较才能发现这个问题。
 
+### 多份文件分别检查语法
+
+翻译平台一次导出多个语言文件时，可以用 `lint-many` 逐份检查。每个文件都独立解析，无需指定共同源文。
+
+```sh
+moon run cmd/main -- lint-many examples/invoice/zh-broken.json examples/cart/ru-fixed.json --format json-v2
+```
+
+发票文件的格式名错误会让命令退出 `2`，购物车文件仍会检查并通过。JSON 报告的 `results` 按输入顺序保存每份文件的 `source_path`、`status`、`diagnostics` 和可选的 `source_io_error`。重复路径会重复检查。顶层 `version` 标识报告版本，`status` 为各文件状态的最大值。全部通过时退出 `0`。
+
 ## 可复现示例
 
 | 目录 | 损坏样例 | 修复样例 | 预期报告 |
@@ -39,7 +49,7 @@ moon run cmd/main -- lint examples/invoice/zh-fixed.json --format json-v2
 | `examples/unicode` | `zh-broken.json` | `zh-fixed.json` | `渠道:邮件` 分支缺少中文变量 `客户名`。补回该变量后通过 |
 | `examples/invoice` | `zh-broken.json` | `zh-fixed.json` | `role:staff / n:other` 中的 `numbr` 是错误的格式名。改为 `number` 后通过 |
 
-每个目录的基准资源都是 `en.json`。三个命令均可在全部文件路径之前或之后指定一次 `--format text|json|json-v2`。路径中包含名为 `--format` 的文件时，写作 `./--format`。`json` 输出版本 1 报告。诊断中的 `path` 从外层分支记录到内层分支，消息内的 `position` 和 `reference_position` 按解码后的 Unicode 码点计算。自动化脚本应检查退出码或 `status`，文件读取失败时诊断数组也可能为空。
+每个目录的基准资源都是 `en.json`。四个命令均可在全部文件路径之前或之后指定一次 `--format text|json|json-v2`。路径中包含名为 `--format` 的文件时，写作 `./--format`。`json` 输出版本 1 报告。诊断中的 `path` 从外层分支记录到内层分支，消息内的 `position` 和 `reference_position` 按解码后的 Unicode 码点计算。自动化脚本应检查退出码或 `status`，文件读取失败时诊断数组也可能为空。
 
 ### 读取原始文件坐标
 
@@ -71,7 +81,7 @@ moon run cmd/main -- check-many --format json examples/cart/en.json examples/car
 
 批量命令同样支持 `--format json-v2`。两个 JSON 版本都包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error` 和源文中已有的语法错误，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量退出码取最严重的结果。
 
-三个命令都逐条序列化诊断，分块写入标准输出。批量汇总的 `status` 位于 `results` 之后。脚本可在确认收完报告后，按 JSON 字段读取状态。如果输出管道提前关闭，命令在标准错误流报告写入失败并退出 `2`。
+四个命令都逐条序列化诊断，分块写入标准输出。批量汇总的 `status` 位于 `results` 之后。脚本可在确认收完报告后，按 JSON 字段读取状态。如果输出管道提前关闭，命令在标准错误流报告写入失败并退出 `2`。
 
 ## 比较规则与输入边界
 
@@ -117,7 +127,7 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖六组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 老生代堆上限下，对两种 JSON 格式分别验证 96,000 条批量诊断，并用单份 20,000 条消息的目录复验三个命令。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。CI 还比对同一提交在两平台干净检出后生成的 ZIP 校验值。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖六组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 老生代堆上限下，对两种 JSON 格式分别验证 96,000 条批量诊断，并用单份 20,000 条消息的目录复验四个命令。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。CI 还比对同一提交在两平台干净检出后生成的 ZIP 校验值。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

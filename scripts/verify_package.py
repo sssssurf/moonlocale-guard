@@ -13,6 +13,7 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent.parent
 MODULE = "sssssurf/moonlocale-guard"
 INTERFACE = "pkg.generated.mbti"
+FILE_LIST = "scripts/package-files.txt"
 
 CONSUMER_TEST = r'''///|
 test "load the packaged API and map a missing argument" {
@@ -52,11 +53,36 @@ def verify_interface(expected, actual):
     raise RuntimeError("Packaged API differs from pkg.generated.mbti. Run moon info and review the changes.")
 
 
+def package_files(root):
+    names = (root / FILE_LIST).read_text(encoding="utf-8").splitlines()
+    if names != sorted(set(names)) or FILE_LIST not in names:
+        raise RuntimeError("Expected a sorted, unique package list including itself")
+    for name in names:
+        if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) for part in name.split("/")):
+            raise RuntimeError(f"Invalid package path: {name!r}")
+    return names
+
+
+def write_member(archive, name, data):
+    # All package members are regular, non-executable source files.
+    entry = ZipInfo(name)
+    entry.create_system = 3
+    entry.external_attr = 0o100644 << 16
+    archive.writestr(entry, data)
+
+
+def repack_sources(root, output):
+    """Reconstruct an extracted package without discovering a parent repository."""
+    with ZipFile(output, "w") as archive:
+        for name in package_files(root):
+            path = root / name
+            if not path.is_file() or path.resolve() != path:
+                raise RuntimeError(f"Missing or redirected package file: {name}")
+            write_member(archive, name, path.read_bytes())
+
+
 def restrict_to_tracked(raw, output):
     """Write the tracked package members in a consistent ZIP format."""
-    if not (ROOT / ".git").exists():
-        return raw
-
     paths = subprocess.check_output(["git", "ls-files", "--stage", "-z"], cwd=ROOT)
     tracked = {}
     for record in paths.decode("utf-8").split("\0"):
@@ -71,16 +97,14 @@ def restrict_to_tracked(raw, output):
     with ZipFile(raw) as source_archive, ZipFile(output, "w") as filtered:
         names = sorted(name for name in source_archive.namelist() if name in tracked)
         for name in names:
-            # Fixed timestamps and stored entries avoid filesystem and compressor differences.
-            entry = ZipInfo(name)
-            entry.create_system = 3
-            entry.external_attr = tracked[name] << 16
+            if tracked[name] != 0o100644:
+                raise RuntimeError(f"Unexpected file mode for {name}")
             data = source_archive.read(name)
             if name == INTERFACE:
                 indexed = subprocess.check_output(["git", "show", f":{name}"], cwd=ROOT)
                 verify_interface(indexed, data)
                 data = indexed
-            filtered.writestr(entry, data)
+            write_member(filtered, name, data)
     return output
 
 
@@ -111,19 +135,34 @@ def main():
         directory = Path(scratch).resolve()
         if directory.parent != build:
             raise RuntimeError("Unexpected package verification directory")
-        output = directory / "package-output"
-        subprocess.run(["moon", "package", "--frozen", "--target-dir", str(output)], cwd=ROOT, check=True)
-        raw = output / "publish" / f"sssssurf-moonlocale-guard-{version}.zip"
-        archive = restrict_to_tracked(raw, directory / raw.name)
+        archive = directory / f"sssssurf-moonlocale-guard-{version}.zip"
+        if (ROOT / ".git").exists():
+            output = directory / "package-output"
+            subprocess.run(["moon", "package", "--frozen", "--target-dir", str(output)], cwd=ROOT, check=True)
+            restrict_to_tracked(output / "publish" / archive.name, archive)
+        else:
+            repack_sources(ROOT, archive)
         extracted = directory / "package"
         with ZipFile(archive) as source_archive:
-            required = {"moon.mod", INTERFACE, "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs", "scripts/verify_batch.mjs", "scripts/verify_unicode.mjs"}
+            required = {"moon.mod", INTERFACE, "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs",
+                        "scripts/verify_batch.mjs", "scripts/verify_unicode.mjs", "scripts/verify_package.py", FILE_LIST}
             members = {entry.filename for entry in source_archive.infolist() if not entry.is_dir()}
             missing = required - members
             if missing:
                 raise RuntimeError(f"Source archive is missing {sorted(missing)}")
+            expected = package_files(ROOT)
+            if source_archive.namelist() != expected:
+                raise RuntimeError(f"Check {FILE_LIST} for missing, extra or duplicate files: "
+                                   f"{sorted(set(expected) ^ members)}")
             verify_document_links(source_archive, members)
             source_archive.extractall(extracted)
+        # Simulate an assessor adding a local draft before repackaging.
+        with TemporaryDirectory(dir=extracted / "docs") as notes:
+            (Path(notes) / "draft.md").write_text("local only", encoding="utf-8")
+            rebuilt = directory / "repacked.zip"
+            repack_sources(extracted, rebuilt)
+            if rebuilt.read_bytes() != archive.read_bytes():
+                raise RuntimeError("Repacking the extracted sources changed the ZIP")
         interface = extracted / INTERFACE
         packaged_api = interface.read_bytes()
         subprocess.run(["moon", "info", "--target", "js", "--frozen"], cwd=extracted, check=True)
