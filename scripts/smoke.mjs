@@ -73,6 +73,18 @@ for (const [scenario, locale, expected] of scenarios) {
 }
 
 const base = 'examples/cart/en.json';
+const pickupSource = 'examples/pickup/en.json';
+const pickupTarget = 'examples/pickup/zh-broken.json';
+const pickup = locatedReport(pickupSource, pickupTarget, 1);
+const added = pickup.find(row => row.diagnostic.code === 'extra_branch');
+const removed = pickup.find(row => row.diagnostic.code === 'missing_branch');
+assert.deepEqual(added.at, { line: 2, column: 38 });
+assert.deepEqual(removed.reference_at, { line: 2, column: 38 });
+assert.deepEqual(removed.at, { line: 2, column: 21 });
+assert.deepEqual(report(pickupSource, pickupTarget, 1), pickup.map(row => row.diagnostic));
+const pickupBatch = invoke(['check-many', pickupSource, pickupTarget, '--format', 'json-v2'], 1);
+assert.deepEqual(JSON.parse(pickupBatch.stdout).results[0].diagnostics, pickup);
+
 const chinese = 'examples/cart/zh-fixed.json';
 const russian = 'examples/cart/ru-fixed.json';
 const brokenRussian = 'examples/cart/ru-broken.json';
