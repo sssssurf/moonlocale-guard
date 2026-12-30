@@ -83,6 +83,8 @@ try {
     ['{n, plural, one {#} other {#}}', '#', 'missing_plural_number'],
     ['{role, select, admin {{user}} other {Hi}}', '{user}', 'missing_argument'],
     ['{name} {date, date} {count, number}', '{name}', 'missing_argument'],
+    ['{r,select,a {{n,plural,one {#} other {#}}} other {{user}}}', '#', 'missing_plural_number'],
+    ['{r,select,a {{u}} b {{v}} c {{w}} other {{z}}}', '{w}', 'missing_argument'],
   ]) {
     const entries = Object.fromEntries(ids.map(id => [id, id + pattern]));
     const contents = JSON.stringify(entries);
@@ -114,6 +116,20 @@ try {
       assert.equal(diagnostic.side, 'source');
     }
   }
+  // The full batch cannot fit in the child's heap as a single report.
+  {
+    const paths = [source, missing, source, 'examples/cart/en.json', source];
+    const { child, done } = start(['lint-many', '--format', 'json-v2', ...paths]);
+    const [result] = await Promise.all([done, pipeline(child.stdout, createWriteStream(output))]);
+    assert.deepEqual(result, { code: 2, signal: null, stderr: '' });
+    const report = JSON.parse(readFileSync(output, 'utf8'));
+    assert.equal(report.status, 2);
+    assert.deepEqual(report.results.map(row => row.source_path), paths);
+    assert.deepEqual(report.results.map(row => row.status), [2, 2, 2, 0, 2]);
+    assert.deepEqual(report.results.map(row => row.diagnostics.length), [20_000, 0, 20_000, 0, 20_000]);
+    assert.match(report.results[1].source_io_error, /ENOENT/);
+    assert.equal(report.results.at(-1).diagnostics.at(-1).diagnostic.key, ids.at(-1));
+  }
   // Fill a file with one message, keeping the final placeholder at a known
   // raw position even when each decoded character spans multiple bytes.
   const limit = 2 * 1024 * 1024;
@@ -135,6 +151,7 @@ try {
   }
   for (const command of [
     ['lint', 'examples/cart/en.json', '--format', 'json-v2'],
+    ['lint-many', 'examples/cart/en.json', 'examples/cart/ru-fixed.json', '--format', 'json-v2'],
     ['check', 'examples/cart/en.json', 'examples/cart/ru-fixed.json', '--format', 'json-v2'],
     ['check-many', '--format', 'json-v2', 'examples/cart/en.json', 'examples/cart/ru-fixed.json'],
   ]) {
@@ -145,7 +162,7 @@ try {
     assert.equal(result.signal, null);
     assert.match(result.stderr, /Cannot write report/);
   }
-  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, three dense catalogs, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
+  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, five dense catalogs, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
 } finally {
   for (const file of [source, output, ...targets]) rmSync(file, { force: true });
   rmdirSync(folder);

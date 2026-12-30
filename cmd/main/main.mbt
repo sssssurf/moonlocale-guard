@@ -3,6 +3,7 @@ let usage : String =
   #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json|json-v2]
   #|       moonlocale-guard check-many SOURCE.json TARGET.json [TARGET.json ...] [--format text|json|json-v2]
   #|       moonlocale-guard lint CATALOG.json [--format text|json|json-v2]
+  #|       moonlocale-guard lint-many CATALOG.json [CATALOG.json ...] [--format text|json|json-v2]
   #|All commands also accept --format before the file paths.
 
 ///|
@@ -294,6 +295,8 @@ fn run_command(command : String, args : ArrayView[String]) -> Unit {
   }
   match (command, paths) {
     ("lint", [path]) => set_exit_code(run_single(path, None, format))
+    ("lint-many", files) if !files.is_empty() =>
+      write_batch(None, files, format, text => @guard.lint(text), () => [])
     ("check", [source, target]) =>
       set_exit_code(run_single(source, Some(target), format))
     ("check-many", [source, .. targets]) if !targets.is_empty() =>

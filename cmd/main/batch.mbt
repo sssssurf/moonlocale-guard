@@ -1,6 +1,6 @@
 ///|
-priv struct TargetReport {
-  target_path : String
+priv struct FileReport {
+  path : String
   status : Int32
   io_error : String?
   diagnostics : Array[@guard.LocatedDiagnostic]
@@ -24,48 +24,46 @@ extern "js" fn write_report_chunks(next : () -> String) -> Unit =
   #| }
 
 ///|
-fn check_target(
-  source : @guard.PreparedSource,
-  target_path : String,
+fn inspect_file(
+  path : String,
+  inspect_catalog : (String) -> Array[@guard.LocatedDiagnostic],
   source_errors : () -> Array[@guard.LocatedDiagnostic],
-) -> TargetReport {
-  let text = read_catalog(target_path) catch {
+) -> FileReport {
+  let text = read_catalog(path) catch {
     FileError(message) =>
       return {
-        target_path,
+        path,
         status: 2,
         io_error: Some(message),
         diagnostics: source_errors(),
       }
   }
-  let diagnostics = source.check_located(text)
-  {
-    target_path,
-    status: diagnostic_status(diagnostics),
-    io_error: None,
-    diagnostics,
-  }
+  let diagnostics = inspect_catalog(text)
+  { path, status: diagnostic_status(diagnostics), io_error: None, diagnostics, }
 }
 
 ///|
-fn TargetReport::json(self : TargetReport, located : Bool) -> Iter[String] {
-  let target = Json::string(self.target_path).stringify()
+fn FileReport::json(
+  self : FileReport,
+  located : Bool,
+  standalone : Bool,
+) -> Iter[String] {
+  let path = Json::string(self.path).stringify()
+  let path_key = if standalone { "source_path" } else { "target_path" }
+  let error_key = if standalone { "source_io_error" } else { "io_error" }
   let error = match self.io_error {
-    Some(message) => ",\"io_error\":" + Json::string(message).stringify()
+    Some(message) => ",\"\{error_key}\":" + Json::string(message).stringify()
     None => ""
   }
-  let header = "{\"target_path\":\{target},\"status\":\{self.status}\{error},\"diagnostics\":["
+  let header = "{\"\{path_key}\":\{path},\"status\":\{self.status}\{error},\"diagnostics\":["
   Iter::singleton(header)
   .concat(json_diagnostics(self.diagnostics, located))
   .concat(Iter::singleton("]}"))
 }
 
 ///|
-fn TargetReport::text(
-  self : TargetReport,
-  source_path : String,
-) -> Iter[String] {
-  let path = terminal_text(Json::string(self.target_path).stringify())
+fn FileReport::text(self : FileReport, source_path : String) -> Iter[String] {
+  let path = terminal_text(Json::string(self.path).stringify())
   let mut header = "\{path} (status \{self.status})\n"
   if self.io_error is Some(message) {
     header += "  \{terminal_text(message)}\n"
@@ -73,9 +71,7 @@ fn TargetReport::text(
   Iter::singleton(header).concat(
     self.diagnostics
     .iter()
-    .map(item => {
-      "  " + text_diagnostic(item, source_path, self.target_path) + "\n"
-    }),
+    .map(item => "  " + text_diagnostic(item, source_path, self.path) + "\n"),
   )
 }
 
@@ -118,32 +114,59 @@ fn run_batch(
       rows
     }
   }
+  write_batch(
+    Some(source_path),
+    targets,
+    format,
+    text => source.check_located(text),
+    source_errors,
+  )
+}
+
+///|
+// Stream each independent lint or comparison before opening the next file.
+fn write_batch(
+  source_path : String?,
+  files : ArrayView[String],
+  format : String,
+  inspect_catalog : (String) -> Array[@guard.LocatedDiagnostic],
+  source_errors : () -> Array[@guard.LocatedDiagnostic],
+) -> Unit {
+  let structured = format != "text"
+  let located = format == "json-v2"
+  let standalone = source_path is None
   let mut status = 0
-  let results = targets
+  let results = files
     .iter()
     .mapi(fn(index, path) {
-      let result = check_target(source, path, source_errors)
+      let result = inspect_file(path, inspect_catalog, source_errors)
       status = status.max(result.status)
       if !structured {
-        result.text(source_path)
+        result.text(source_path.unwrap_or(path))
       } else if index == 0 {
-        result.json(located)
+        result.json(located, standalone)
       } else {
-        Iter::singleton(",").concat(result.json(located))
+        Iter::singleton(",").concat(result.json(located, standalone))
       }
     })
   let body = if structured {
-    let path = Json::string(source_path).stringify()
-    let header = "{\"version\":\{version},\"source_path\":\{path},\"results\":["
+    let version = if located { 2 } else { 1 }
+    let source = match source_path {
+      Some(path) => ",\"source_path\":" + Json::string(path).stringify()
+      None => ""
+    }
+    let header = "{\"version\":\{version}\{source},\"results\":["
     Iter::singleton(header).concat(results.flatten())
   } else {
     results.flatten()
   }
   // Evaluate the final status only after all targets have been consumed.
-  let summary = Iter::singleton(targets.length()).map(fn(count) {
+  let summary = Iter::singleton(files.length()).map(fn(count) {
     set_exit_code(status)
     if structured {
       "],\"status\":\{status}}\n"
+    } else if standalone {
+      "Lint status \{status} across \{count} catalogs\n"
     } else {
       "Batch status \{status} across \{count} target catalogs\n"
     }

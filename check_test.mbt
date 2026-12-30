@@ -74,6 +74,44 @@ test "lazy comparison preserves errors across valid, invalid and repeated target
 }
 
 ///|
+test "single and multiple arguments use the same sorted union in both directions" {
+  let many = "{z} {c} {b}"
+  assert_eq(compare("{a}", many).map(d => d.code), [
+    "missing_argument", "extra_argument", "extra_argument", "extra_argument",
+  ])
+  assert_eq(compare(many, "{c}").map(d => d.reference_position), [
+    Some(9),
+    Some(1),
+  ])
+  assert_eq(compare("{z}", "{b}").map(d => d.code), [
+    "extra_argument", "missing_argument",
+  ])
+  assert_eq(compare("{b}", "{z}").map(d => d.code), [
+    "missing_argument", "extra_argument",
+  ])
+}
+
+///|
+test "adding kinds before and after a second name preserves the first occurrence" {
+  let source = "{x,date} {x,time} {y} {x,date} {x,number}"
+  assert_eq(compare(source, "{x,time} {x,number} {y} {x,date}").length(), 0)
+  let changed = compare(source, "{y} {x,time} {x,number}")
+  assert_eq(changed.length(), 1)
+  assert_eq(changed[0].reference_position, Some(1))
+}
+
+///|
+test "several selectors retain independent branches when reusing a source" {
+  let a = "{a,select,other {{x}}}"
+  let b = "{b,plural,one {#} other {{y}}}"
+  let prepared = @moonlocale-guard.PreparedSource::new(catalog(a + b))
+  assert_eq(prepared.check(catalog(b)).map(d => d.code), ["missing_selector"])
+  assert_eq(prepared.check(catalog(a + a))[0].code, "invalid_pattern")
+  assert_eq(prepared.check(catalog(b + a)).length(), 0)
+  assert_eq(compare(a, b + a).map(d => d.code), ["extra_selector"])
+}
+
+///|
 test "allows reordering, repeated placeholders, different styles and quoted braces" {
   let source = "Hi {name}, you've earned {amount, number, integer}. '{literal}'"
   let target = "{amount, number, :: currency/USD}，你好 {name} {name}。'{isn''t}'"

@@ -101,6 +101,11 @@ for (const args of [
   ['lint', base, chinese],
   ['lint', '--format', 'json', base, '--format', 'text'],
   ['lint', base, '--format', 'xml'],
+  ['lint-many'],
+  ['lint-many', '--format', 'json'],
+  ['lint-many', base, '--format', 'json', chinese],
+  ['lint-many', '--format', 'json', base, '--format', 'text'],
+  ['lint-many', base, '--format', 'xml'],
   ['check-many', base, chinese, '--format'],
   ['check-many', base, '--format', 'json', chinese],
   ['check-many', base, chinese, '--format', 'xml'],
@@ -258,7 +263,31 @@ try {
   writeFileSync(targetPath, Buffer.from([0xc3, 0x28]));
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
   const missing = join(workspace, 'missing');
+  // The first file is missing, the second has an ICU error, and the third
+  // has invalid UTF-8. A valid file and a repeated input must still run.
+  const standalone = [missing, brokenInvoice, targetPath, fixedInvoice, brokenInvoice];
+  const lintText = invoke(['lint-many', ...standalone], 2);
+  assert.equal(lintText.stderr, '');
+  assert.match(lintText.stdout, /ENOENT[\s\S]*numbr[\s\S]*Invalid UTF-8[\s\S]*status 0[\s\S]*numbr/);
+  assert.match(lintText.stdout, /Lint status 2 across 5 catalogs/);
+  assert.match(invoke(['lint-many', fixedInvoice, brokenRussian], 0).stdout, /Lint status 0/);
   for (const format of ['json', 'json-v2']) {
+    const all = invoke(['lint-many', ...standalone, '--format', format], 2);
+    assert.equal(all.stderr, '');
+    assert.equal(all.stdout, invoke(['lint-many', '--format', format, ...standalone], 2).stdout);
+    const batch = JSON.parse(all.stdout);
+    assert.equal(batch.version, format === 'json' ? 1 : 2);
+    assert.equal(batch.status, 2);
+    assert.equal(batch.source_path, undefined);
+    assert.deepEqual(batch.results.map(row => row.source_path), standalone);
+    assert.deepEqual(batch.results.map(row => row.status), [2, 2, 2, 0, 2]);
+    for (const row of batch.results) {
+      const single = invoke(['lint', row.source_path, '--format', format], row.status);
+      assert.deepEqual({ version: batch.version, ...row }, JSON.parse(single.stdout));
+    }
+    const good = JSON.parse(invoke(['lint-many', fixedInvoice, '--format', format], 0).stdout);
+    assert.deepEqual(good.results, [{ source_path: fixedInvoice, status: 0, diagnostics: [] }]);
+    assert.equal(good.status, 0);
     const absent = invoke(['lint', missing, '--format', format], 2);
     assert.equal(absent.stderr, '');
     const failed = JSON.parse(absent.stdout);
@@ -386,4 +415,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified lint, mixed input errors, 6 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');
+console.log('Verified lint, lint-many, mixed input errors, 6 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');

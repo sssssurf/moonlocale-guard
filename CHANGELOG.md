@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- Add `lint-many` for independent catalog syntax checks. Preserve input order, duplicate paths and per-file errors in text and both JSON formats.
+- Store a single variable, format or selector directly in its scope. Verify nested and four-way selects in two additional 20,000-message catalogs under a 64 MiB Node.js old-space limit.
+- Check the source package file list against the Git checkout and reproduce the ZIP from extracted files without including local drafts.
+
 ## 0.10.0
 
 - Add `lint` for a single JSON catalog, plus the MoonBit `lint` and `PreparedSource::lint` APIs. A valid file exits 0, and syntax or input errors exit 2.
