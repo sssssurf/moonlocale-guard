@@ -37,9 +37,7 @@ pub(all) struct LocatedDiagnostic {
   reference_at : FileLocation?
 }
 
-pub struct PreparedSource {
-  // private fields
-}
+type PreparedSource
 pub fn PreparedSource::check(Self, String) -> Array[Diagnostic]
 pub fn PreparedSource::check_located(Self, String) -> Array[LocatedDiagnostic]
 pub fn PreparedSource::new(String) -> Self

@@ -319,8 +319,8 @@ fn report_pattern_errors(
 
 ///|
 /// A parsed source catalog that can be compared against multiple translations.
-pub struct PreparedSource {
-  priv source : CatalogInput
+struct PreparedSource {
+  source : CatalogInput
 }
 
 ///|
