@@ -15,6 +15,19 @@ moon run cmd/main -- check examples/notifications/en.json examples/notifications
 
 第一条命令退出 `1`，报告管理员的复数通知分支缺少 `team`，并给出两个 JSON 文件的行和列。第二条命令退出 `0`。
 
+### 只有一份资源时
+
+在译文还没交付时，可用 `lint` 先检查源文。它也适合单独检查翻译平台导出的文件。下面两条命令依次检查有拼写错误和已修复的发票资源。
+
+```sh
+moon run cmd/main -- lint examples/invoice/zh-broken.json --format json-v2
+moon run cmd/main -- lint examples/invoice/zh-fixed.json --format json-v2
+```
+
+第一条命令退出 `2`，报告 `invoice.total` 的 `role:staff / n:other` 分支在第 2 行第 90 列使用了 `numbr`。第二条命令退出 `0`。两种 JSON 报告都有 `version`、`source_path`、`status` 和 `diagnostics`，读取失败时还有 `source_io_error`。被检查的文件标记为 `source`，每条错误只报告一次。
+
+`lint` 只检查 JSON 结构和本工具支持的 ICU 语法。俄语购物车示例中缺少变量的译文仍符合语法，需用 `check` 或 `check-many` 与源文比较才能发现这个问题。
+
 ## 可复现示例
 
 | 目录 | 损坏样例 | 修复样例 | 预期报告 |
@@ -26,7 +39,7 @@ moon run cmd/main -- check examples/notifications/en.json examples/notifications
 | `examples/unicode` | `zh-broken.json` | `zh-fixed.json` | `渠道:邮件` 分支缺少中文变量 `客户名`。补回该变量后通过 |
 | `examples/invoice` | `zh-broken.json` | `zh-fixed.json` | `role:staff / n:other` 中的 `numbr` 是错误的格式名。改为 `number` 后通过 |
 
-每个目录的基准资源都是 `en.json`。两个命令均可在全部文件路径之前或之后指定一次 `--format text|json|json-v2`。路径中包含名为 `--format` 的文件时，写作 `./--format`。`json` 输出版本 1 报告。诊断中的 `path` 从外层分支记录到内层分支，消息内的 `position` 和 `reference_position` 按解码后的 Unicode 码点计算。自动化脚本应检查退出码或 `status`，文件读取失败时诊断数组也可能为空。
+每个目录的基准资源都是 `en.json`。三个命令均可在全部文件路径之前或之后指定一次 `--format text|json|json-v2`。路径中包含名为 `--format` 的文件时，写作 `./--format`。`json` 输出版本 1 报告。诊断中的 `path` 从外层分支记录到内层分支，消息内的 `position` 和 `reference_position` 按解码后的 Unicode 码点计算。自动化脚本应检查退出码或 `status`，文件读取失败时诊断数组也可能为空。
 
 ### 读取原始文件坐标
 
@@ -40,11 +53,11 @@ moon run cmd/main -- check examples/locations/en.json examples/locations/zh-brok
 
 | 退出码 | 含义 |
 | --- | --- |
-| `0` | 资源契约一致 |
+| `0` | 语法检查通过，或资源契约一致 |
 | `1` | 发现消息、参数、格式或分支差异 |
 | `2` | 命令参数、文件、JSON 或消息语法无效 |
 
-发现 JSON 或消息语法错误时，命令会输出所选格式的诊断。单文件的 `json-v2` 模式遇到文件读取失败时仍输出 JSON，`status` 为 `2`，并按失败的输入提供 `source_io_error` 或 `target_io_error`。文本和 JSON v1 模式的单文件读取错误走标准错误流。命令参数错误走标准错误流。终端文本将控制字符、方向控制和 Unicode 换行显示为转义，结构化报告保留原始消息 ID。
+使用 `check` 时，若一侧文件读取失败，`json-v2` 会给出 `status` 为 `2` 的报告，包含 `source_io_error` 或 `target_io_error`，并列出可读一侧的语法错误。文本模式向标准错误流写入读取错误，向标准输出写入可读一侧的语法诊断。为兼容旧脚本，`check --format json` 读取失败时仍只写标准错误流。命令参数错误走标准错误流。终端文本将控制字符、方向控制和 Unicode 换行显示为转义，结构化报告保留原始消息 ID。
 
 若一侧 JSON 无效，另一侧仍可报告 ICU 消息语法错误。只有两侧 JSON 都可解析时，才比较消息契约。JSON 字符串的诊断会标出非法转义字母、错误的十六进制数字、未配对的代理项转义或原始控制字符。缺少结束引号时，优先报告此前的非法字符，否则指向文件末尾。
 
@@ -56,9 +69,9 @@ moon run cmd/main -- check examples/locations/en.json examples/locations/zh-brok
 moon run cmd/main -- check-many --format json examples/cart/en.json examples/cart/zh-fixed.json examples/cart/ru-broken.json
 ```
 
-批量命令同样支持 `--format json-v2`。两个 JSON 版本都包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error`，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量退出码取最严重的结果。
+批量命令同样支持 `--format json-v2`。两个 JSON 版本都包含 `version`、`source_path`、`status` 和 `results`。每项结果包含 `target_path`、`status` 和 `diagnostics`。某份译文无法读取时，该项记录 `io_error` 和源文中已有的语法错误，后续译文继续检查。源文件无法读取时，报告 `source_io_error`，结果列表为空。批量退出码取最严重的结果。
 
-单文件和批量命令都逐条序列化诊断，分块写入标准输出。批量汇总的 `status` 位于 `results` 之后。脚本可在确认收完报告后，按 JSON 字段读取状态。如果输出管道提前关闭，命令在标准错误流报告写入失败并退出 `2`。
+三个命令都逐条序列化诊断，分块写入标准输出。批量汇总的 `status` 位于 `results` 之后。脚本可在确认收完报告后，按 JSON 字段读取状态。如果输出管道提前关闭，命令在标准错误流报告写入失败并退出 `2`。
 
 ## 比较规则与输入边界
 
@@ -87,7 +100,7 @@ let findings = @guard.check(
 // findings[0].code == "missing_argument"
 ```
 
-同一份源文需要多次复用时，先调用 `@guard.PreparedSource::new(source)`，再对每份译文调用 `prepared.check(target)`。需要原始 JSON 行列时，调用 `prepared.check_located(target)`。
+独立检查一份资源可调用 `@guard.lint(text)`，返回带原始坐标的 `Array[LocatedDiagnostic]`。需要将输入标为译文时可传入 `as_target=true`。复用源文时，先调用 `@guard.PreparedSource::new(source)`。用 `prepared.lint()` 获取源文语法错误，再对每份译文调用 `prepared.check(target)` 或带原始坐标的 `prepared.check_located(target)`。
 
 ## 验证
 
@@ -104,7 +117,7 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖六组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 老生代堆上限下，对两种 JSON 格式分别验证 96,000 条批量诊断，并用单份 20,000 条消息的目录复验两个命令。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。CI 还比对同一提交在两平台干净检出后生成的 ZIP 校验值。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 的 CI 各自运行四个 MoonBit 后端。发布版 CLI 覆盖六组修复前后示例、32 个分支回归、24 个分支组合、54 个文件坐标，以及文件大小、条目数和嵌套深度上限。Unicode 对照验证 63,494 个字符。批量测试在 64 MiB Node.js 老生代堆上限下，对两种 JSON 格式分别验证 96,000 条批量诊断，并用单份 20,000 条消息的目录复验三个命令。打包验证需要 Python 3.12，从 Git 检出目录交付的 ZIP 只保留已跟踪文件，随后从该 ZIP 重建 CLI 并验证独立模块能调用公开接口。CI 还比对同一提交在两平台干净检出后生成的 ZIP 校验值。 [验收复现指南](docs/acceptance.md) · [GitHub Actions](https://github.com/sssssurf/moonlocale-guard/actions)
 
 ## 许可证与参考
 

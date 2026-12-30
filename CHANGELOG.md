@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+
+- Add `lint` for a single JSON catalog, plus the MoonBit `lint` and `PreparedSource::lint` APIs. A valid file exits 0, and syntax or input errors exit 2.
+- Preserve syntax errors on the readable side of a failed `check` in text and JSON v2. Batch results for unreadable targets now include source syntax errors. Keep the single-pair JSON v1 file error behavior.
+- Parse targets one message at a time and allocate maps only for populated scopes. Exercise 20,000 distinct messages per catalog with plural, select and multi-argument patterns at a 64 MiB Node.js old-space limit.
+- Check relative Markdown file links inside the source ZIP and link to the public CI configuration.
+
 ## 0.9.0
 
 - Scan strings in place and index JSON escapes every 128 decoded code points. Exercise four 2 MiB single-message inputs under a 64 MiB Node.js old-space limit.
