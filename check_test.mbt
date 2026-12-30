@@ -289,6 +289,43 @@ test "locates invalid JSON string characters in original code-point columns" {
 }
 
 ///|
+test "a nested syntax error records only active branches and the formatter start" {
+  let prefix = "{role, select, user {OK} staff {{n, plural, one {OK} other {{name, "
+  let source = catalog(prefix + "bogus}}}} other {OK}}")
+  let prepared = @moonlocale-guard.PreparedSource::new(source)
+  let result = prepared.check_located(catalog("Hi"))
+  assert_eq(result.length(), 1)
+  let d = result[0].diagnostic
+  assert_eq((d.code, d.side), ("invalid_pattern", "source"))
+  assert_eq(d.path, ["role:staff", "n:other"])
+  assert_eq(d.position, Some(prefix.length() + 1))
+  assert_eq(result[0].at.map(at => at.column), Some(prefix.length() + 12))
+  d.path.push("edited")
+  assert_eq(prepared.check("{")[1].path, ["role:staff", "n:other"])
+  let nested = compare("OK", "{渠道, select, 邮件 {{n, plural, =+01 {{bad")
+  assert_eq(nested[0].path, ["渠道:邮件", "n:=1"])
+  assert_eq(compare("OK", "{x, select, other {ok}}}")[0].path, [])
+}
+
+///|
+test "truncated JSON strings locate earlier bad escapes and raw controls" {
+  for
+    (token, column) in [
+      ("ab\\q", 11),
+      ("a\nb", 9),
+      ("\\u12Z", 12),
+      ("\\uD800x", 8),
+      ("😀\\uD83D\\uDE42\\q", 22),
+    ] {
+    let result = @moonlocale-guard.PreparedSource::new("{}").check_located(
+      "{\"id\":\"" + token,
+    )
+    assert_eq(result[0].diagnostic.code, "invalid_catalog")
+    assert_eq(result[0].at.map(at => (at.line, at.column)), Some((1, column)))
+  }
+}
+
+///|
 test "an incomplete message points to its closing JSON quote" {
   let source = catalog("plain")
   let target = "{\r\n  \"sample\":\"😀\\n{x\"\r\n}"
