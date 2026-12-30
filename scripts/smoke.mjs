@@ -97,6 +97,10 @@ for (const format of ['text', 'json', 'json-v2']) {
   }
 }
 for (const args of [
+  ['lint'],
+  ['lint', base, chinese],
+  ['lint', '--format', 'json', base, '--format', 'text'],
+  ['lint', base, '--format', 'xml'],
   ['check-many', base, chinese, '--format'],
   ['check-many', base, '--format', 'json', chinese],
   ['check-many', base, chinese, '--format', 'xml'],
@@ -122,6 +126,24 @@ assert.match(invoke(['check', invoice, brokenInvoice], 2).stdout, /role:staff \/
 const invoices = batchReport(invoice, [brokenInvoice, fixedInvoice], 2);
 assert.deepEqual(invoices.results.map(row => row.status), [2, 0]);
 assert.deepEqual(invoices.results[0].diagnostics, [invoiceErrors[0].diagnostic]);
+
+const syntaxError = { ...invoiceErrors[0].diagnostic, side: 'source' };
+const syntaxRows = [{ diagnostic: syntaxError, at: invoiceErrors[0].at }];
+assert.match(invoke(['lint', brokenInvoice], 2).stdout, /role:staff \/ n:other .*numbr.*:2:90/);
+assert.match(invoke(['lint', fixedInvoice], 0).stdout, /^OK:/);
+// A syntactically valid translation may still fail a contract comparison.
+assert.match(invoke(['lint', brokenRussian], 0).stdout, /^OK:/);
+for (const [format, version] of [['json', 1], ['json-v2', 2]]) {
+  for (const [path, status] of [[brokenInvoice, 2], [fixedInvoice, 0]]) {
+    const run = invoke(['lint', '--format', format, path], status);
+    assert.equal(run.stderr, '');
+    assert.equal(run.stdout, invoke(['lint', path, '--format', format], status).stdout);
+    assert.deepEqual(JSON.parse(run.stdout), {
+      version, source_path: path, status,
+      diagnostics: status === 0 ? [] : version === 1 ? [syntaxError] : syntaxRows,
+    });
+  }
+}
 
 const passingBatch = batchReport(base, [chinese, russian], 0);
 assert.deepEqual(passingBatch.results, [
@@ -236,6 +258,35 @@ try {
   writeFileSync(targetPath, Buffer.from([0xc3, 0x28]));
   assert.match(invoke(['check', sourcePath, targetPath], 2).stderr, /Invalid UTF-8/);
   const missing = join(workspace, 'missing');
+  for (const format of ['json', 'json-v2']) {
+    const absent = invoke(['lint', missing, '--format', format], 2);
+    assert.equal(absent.stderr, '');
+    const failed = JSON.parse(absent.stdout);
+    assert.equal(failed.status, 2);
+    assert.match(failed.source_io_error, /ENOENT/);
+    assert.deepEqual(failed.diagnostics, []);
+    const mixed = invoke(['check-many', brokenInvoice, missing, fixedInvoice, missing, '--format', format], 2);
+    const { results } = JSON.parse(mixed.stdout);
+    assert.deepEqual(results.map(row => row.status), [2, 2, 2]);
+    for (const row of results) {
+      assert.deepEqual(row.diagnostics, format === 'json' ? [syntaxError] : syntaxRows);
+      assert.equal(Boolean(row.io_error), row.target_path === missing);
+    }
+  }
+  for (const [left, right, field, rows] of [
+    [brokenInvoice, missing, 'target_io_error', syntaxRows],
+    [missing, brokenInvoice, 'source_io_error', invoiceErrors],
+  ]) {
+    const pair = JSON.parse(invoke(['check', left, right, '--format', 'json-v2'], 2).stdout);
+    assert.match(pair[field], /ENOENT/);
+    assert.deepEqual(pair.diagnostics, rows);
+    const text = invoke(['check', left, right], 2);
+    assert.match(text.stderr, /ENOENT/);
+    assert.match(text.stdout, /numbr.*:2:90/);
+    const legacy = invoke(['check', left, right, '--format', 'json'], 2);
+    assert.match(legacy.stderr, /ENOENT/);
+    assert.equal(legacy.stdout, '');
+  }
   assert.match(invoke(['check', sourcePath, missing], 2).stderr, /ENOENT/);
   const oldFileError = invoke(['check', sourcePath, missing, '--format', 'json'], 2);
   assert.equal(oldFileError.stdout, '');
@@ -335,4 +386,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified 6 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');
+console.log('Verified lint, mixed input errors, 6 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');

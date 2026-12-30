@@ -28,6 +28,9 @@ test "load the packaged API and map a missing argument" {
   assert_eq(row.diagnostic.code, "invalid_pattern")
   assert_eq(row.diagnostic.path, ["role:other"])
   assert_eq(row.diagnostic.side, "source")
+  assert_eq(broken.lint()[0].diagnostic.path, ["role:other"])
+  assert_eq(@guard.lint(target).length(), 0)
+  assert_eq(@guard.lint("[]", as_target=true)[0].diagnostic.side, "target")
 }
 '''
 

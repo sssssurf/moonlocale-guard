@@ -338,6 +338,35 @@ fn report_pattern_errors(
 }
 
 ///|
+fn CatalogInput::lint(
+  self : CatalogInput,
+  side : String,
+) -> Array[LocatedDiagnostic] {
+  let errors = []
+  if read_catalog(self.catalog, side, errors) is Some(entries) {
+    report_pattern_errors(entries, side, errors)
+  }
+  errors.map(diagnostic => {
+    let at = self.locate(
+      diagnostic.position,
+      diagnostic.location,
+      diagnostic.key,
+    )
+    { diagnostic, at, reference_at: None, }
+  })
+}
+
+///|
+/// Check JSON and ICU syntax without comparing against another catalog.
+/// Use as_target=true when the input is the readable target of a failed pair.
+pub fn lint(
+  text : String,
+  as_target~ : Bool = false,
+) -> Array[LocatedDiagnostic] {
+  CatalogInput::parse(text).lint(if as_target { "target" } else { "source" })
+}
+
+///|
 /// A parsed source catalog that can be compared against multiple translations.
 struct PreparedSource {
   source : CatalogInput
@@ -348,6 +377,12 @@ struct PreparedSource {
 /// errors are retained and surfaced by each comparison.
 pub fn PreparedSource::new(source : String) -> PreparedSource {
   { source: CatalogInput::parse(source, prepare=true), }
+}
+
+///|
+/// Return source syntax errors without reparsing or requiring a target.
+pub fn PreparedSource::lint(self : PreparedSource) -> Array[LocatedDiagnostic] {
+  self.source.lint("source")
 }
 
 ///|
