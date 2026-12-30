@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Scan strings in place and index JSON escapes every 128 decoded code points. Exercise four 2 MiB single-message inputs under a 64 MiB Node.js old-space limit.
+- Point branch changes at keys, selector type changes at formatter names and offset changes at written values. Missing branches and implicit offsets use the enclosing selector as the fallback.
+- Compare the packaged API with the Git index and a fresh interface generated from the ZIP. Normalize the known rc1 and rc3 banner difference.
+
 ## 0.8.0
 
 - Expose `PreparedSource` as an opaque type with the same constructor and comparison methods for MoonBit rc3 strict checks.

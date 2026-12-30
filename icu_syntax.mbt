@@ -57,6 +57,6 @@ fn is_icu_name_char(char : Char) -> Bool {
 ///|
 fn Cursor::skip_pattern_space(self : Cursor) -> Unit {
   while is_pattern_space(self.peek()) {
-    self.index += 1
+    self.advance()
   }
 }

@@ -73,6 +73,54 @@ test "compares formatter types, selector type and offset" {
 }
 
 ///|
+test "branch and selector differences point at the tokens that changed" {
+  let findings = compare(
+    "{mode, select, ready {} other {}}", "{mode, select, sent {} other {}}",
+  )
+  assert_eq(findings.map(d => (d.code, d.position, d.reference_position)), [
+    ("missing_branch", Some(1), Some(16)),
+    ("extra_branch", Some(16), None),
+  ])
+  let plural = "{n, plural, offset: +01 =0 {} other {#}}"
+  let implicit = "{n, plural, =+01 {} other {#}}"
+  let changes = compare(plural, implicit)
+  assert_eq(changes.map(d => (d.code, d.position, d.reference_position)), [
+    ("offset_changed", Some(1), Some(21)),
+    ("missing_branch", Some(1), Some(25)),
+    ("extra_branch", Some(13), None),
+  ])
+  let reverse = compare(implicit, plural)
+  assert_eq(reverse[0].position, Some(21))
+  assert_eq(reverse[0].reference_position, Some(1))
+  let kind = compare(plural, "😀{n, selectordinal, other {#}}")[0]
+  assert_eq(
+    (kind.code, kind.position, kind.reference_position),
+    ("selector_type_changed", Some(6), Some(5)),
+  )
+}
+
+///|
+test "escaped branch labels map to raw columns while body errors stay inside the body" {
+  let source = "{\"k\":\"😀{s, select, \\u0061 {} other {{x}}}\"}"
+  let target = "{\"k\":\"😀{s, select, \\u0062 {} other {ok}}\"}"
+  let rows = @moonlocale-guard.PreparedSource::new(source).check_located(target)
+  assert_eq(
+    rows.map(r => {
+      (
+        r.diagnostic.code,
+        r.at.map(a => a.column),
+        r.reference_at.map(a => a.column),
+      )
+    }),
+    [
+      ("missing_branch", Some(8), Some(20)),
+      ("extra_branch", Some(20), None),
+      ("missing_argument", Some(37), Some(37)),
+    ],
+  )
+}
+
+///|
 test "distinguishes literal hash from plural number and counts Unicode positions" {
   let source = "{n, plural, other {#}}"
   let target = "{n, plural, other {'#'}}"
@@ -239,6 +287,33 @@ test "finds original positions across emoji, escapes, BOM and CRLF" {
     findings[0].reference_at.map(at => (at.line, at.column)),
     Some((2, 31)),
   )
+}
+
+///|
+test "maps mixed-width JSON escapes across index checkpoints and at EOF" {
+  let mut prefix = ""
+  let mut raw_width = 0
+  for i in 0..<260 {
+    if i is (126 | 127 | 128 | 129 | 254 | 255 | 256 | 257) {
+      let source = "{\"x\":\"" + prefix + "\\u007bname}\"}"
+      let prepared = @moonlocale-guard.PreparedSource::new(source)
+      let d = prepared.check_located("{\"x\":\"ok\"}")[0]
+      assert_eq(d.diagnostic.reference_position, Some(i + 1))
+      assert_eq(d.reference_at.map(at => at.column), Some(7 + raw_width))
+      let incomplete = "{\"x\":\"" + prefix + "{\"}"
+      let bad = prepared.check_located(incomplete)[0]
+      assert_eq(bad.diagnostic.code, "invalid_pattern")
+      assert_eq(bad.at.map(at => at.column), Some(8 + raw_width))
+    }
+    let (token, width) = match i % 4 {
+      0 => ("😀", 1)
+      1 => ("\\n", 2)
+      2 => ("\\u4E2D", 6)
+      _ => ("\\uD83D\\uDE42", 12)
+    }
+    prefix += token
+    raw_width += width
+  }
 }
 
 ///|

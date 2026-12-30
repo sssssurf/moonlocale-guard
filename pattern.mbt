@@ -10,8 +10,16 @@ priv struct Scope {
 priv struct Selector {
   position : Int32
   kind : String
+  kind_position : Int32
   offset : String
-  branches : Map[String, Scope]
+  offset_position : Int32
+  branches : Map[String, Branch]
+}
+
+///|
+priv struct Branch {
+  position : Int32
+  body : Scope
 }
 
 ///|
@@ -21,13 +29,13 @@ fn is_digit(char : Char) -> Bool {
 
 ///|
 fn Cursor::name(self : Cursor) -> String raise InputProblem {
-  let start = self.index
+  let start = self.offset
   guard is_icu_name_char(self.peek()) else {
     raise self.problem("Expected an ICU argument name, formatter or branch key")
   }
-  self.index += 1
+  self.advance()
   while is_icu_name_char(self.peek()) {
-    self.index += 1
+    self.advance()
   }
   self.slice(start)
 }
@@ -46,9 +54,9 @@ fn Cursor::integer(
   while self.take('0') {
     ()
   }
-  let first_significant = self.index
+  let first_significant = self.offset
   while is_digit(self.peek()) {
-    self.index += 1
+    self.advance()
   }
   let magnitude = self.slice(first_significant)
   let exact_limit = "9007199254740991"
@@ -72,7 +80,7 @@ fn Cursor::integer(
 
 ///|
 fn Cursor::skip_quoted_text(self : Cursor, plural : Bool) -> Unit {
-  self.index += 1
+  self.advance()
   if self.take('\'') {
     return
   }
@@ -89,7 +97,7 @@ fn Cursor::finish_quote(self : Cursor) -> Bool {
         return true
       }
     } else {
-      self.index += 1
+      self.advance()
     }
   }
   false
@@ -107,19 +115,19 @@ fn Cursor::skip_style(self : Cursor) -> Unit raise InputProblem {
       '}' if nested == 0 => return
       '}' => {
         nested -= 1
-        self.index += 1
+        self.advance()
       }
       '{' => {
         nested += 1
-        self.index += 1
+        self.advance()
       }
       '\'' => {
-        self.index += 1
+        self.advance()
         if !self.take('\'') && !self.finish_quote() {
           raise self.problem("Unterminated quote in formatter style")
         }
       }
-      _ => self.index += 1
+      _ => self.advance()
     }
   }
 }
@@ -168,9 +176,9 @@ fn Cursor::scope(
         if scope.number is None {
           scope.number = Some(self.index + 1)
         }
-        self.index += 1
+        self.advance()
       }
-      _ => self.index += 1
+      _ => self.advance()
     }
   }
   scope
@@ -230,7 +238,9 @@ fn Cursor::argument(
           "Repeated selector '\{name}' in one branch scope",
         )
       }
-      scope.selectors[name] = self.selector(name, position, kind, path)
+      scope.selectors[name] = self.selector(
+        name, position, kind, formatter_position, path,
+      )
     }
     _ =>
       raise InputProblem(
@@ -246,27 +256,33 @@ fn Cursor::selector(
   selector_name : String,
   position : Int32,
   kind : String,
+  kind_position : Int32,
   path : Array[(String, String)],
 ) -> Selector raise InputProblem {
   let plural = kind != "select"
   self.expect(',')
   self.skip_pattern_space()
   let mut offset = "0"
+  // An implicit zero has no numeric token. Anchor it to the selector.
+  let mut offset_position = position
   if plural && is_icu_name_char(self.peek()) {
     let start = self.index
+    let start_offset = self.offset
     let word = self.name()
     if word == "offset" {
       guard self.take(':') else {
         raise self.problem("Expected ':' immediately after 'offset'")
       }
       self.skip_pattern_space()
+      offset_position = self.index + 1
       offset = self.integer(false)
       self.skip_pattern_space()
     } else {
       self.index = start
+      self.offset = start_offset
     }
   }
-  let branches : Map[String, Scope] = Map([])
+  let branches : Map[String, Branch] = Map([])
   while !self.take('}') {
     let branch_position = self.index + 1
     let key = if plural && self.take('=') {
@@ -286,7 +302,8 @@ fn Cursor::selector(
     self.expect('{')
     // Leave the active branch on the stack if its body fails to parse.
     path.push((selector_name, key))
-    branches[key] = self.scope(path, plural)
+    let body = self.scope(path, plural)
+    branches[key] = { position: branch_position, body, }
     self.expect('}')
     ignore(path.pop())
     self.skip_pattern_space()
@@ -294,7 +311,7 @@ fn Cursor::selector(
   guard branches.contains("other") else {
     raise InputProblem(position, "Selector requires an 'other' branch")
   }
-  { position, kind, offset, branches, }
+  { position, kind, kind_position, offset, offset_position, branches, }
 }
 
 ///|

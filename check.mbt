@@ -186,9 +186,9 @@ fn Comparison::compare_selector(
       "selector_type_changed",
       "Selector '\{name}' uses \{target.kind}, expected \{source.kind}",
       path,
-      target.position,
+      target.kind_position,
       reference_path,
-      Some(source.position),
+      Some(source.kind_position),
     )
     return
   }
@@ -197,9 +197,9 @@ fn Comparison::compare_selector(
       "offset_changed",
       "Selector '\{name}' uses offset \{target.offset}, expected \{source.offset}",
       path,
-      target.position,
+      target.offset_position,
       reference_path,
-      Some(source.position),
+      Some(source.offset_position),
     )
   }
   for branch in union_keys(source.branches, target.branches) {
@@ -209,7 +209,7 @@ fn Comparison::compare_selector(
     let fixed = source.kind == "select" || branch.has_prefix("=")
     match (source.branches.get(branch), target.branches.get(branch)) {
       (Some(expected), Some(actual)) =>
-        self.compare_scope(expected, actual, source_path, target_path)
+        self.compare_scope(expected.body, actual.body, source_path, target_path)
       (Some(expected), None) if fixed =>
         self.emit(
           "missing_branch",
@@ -230,8 +230,8 @@ fn Comparison::compare_selector(
         )
       (None, Some(actual)) =>
         self.compare_scope(
-          source.branches["other"],
-          actual,
+          source.branches["other"].body,
+          actual.body,
           [..reference_path, "\{name}:other"],
           target_path,
         )

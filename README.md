@@ -36,6 +36,8 @@ moon run cmd/main -- check examples/locations/en.json examples/locations/zh-brok
 
 版本 2 的每一项有 `diagnostic`、可选的 `at` 和 `reference_at`。`at` 对应问题所在的文件，见 `diagnostic.side`。`reference_at` 对应源文。坐标从 1 起算，列按原始 JSON 的 Unicode 码点计算。`\u007b` 这样的转义定位到反斜杠，转义换行算在它所在的文件行。定位不到目标的缺失消息只给源文坐标。命令行文本也会附带文件行列。
 
+从 0.9.0 起，新增或缺失分支在分支存在的一侧定位到分支键，选择器类型变化定位到格式名，复数偏移变化定位到显式数值。译文缺失分支或省略偏移时，定位到所在选择器的左花括号。这些坐标规则同时适用于文本和两个 JSON 版本。
+
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 资源契约一致 |

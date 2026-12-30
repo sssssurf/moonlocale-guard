@@ -77,6 +77,25 @@ try {
       }
     }
   }
+  // Fill a file with one message, keeping the final placeholder at a known
+  // raw position even when each decoded character spans multiple bytes.
+  const limit = 2 * 1024 * 1024;
+  for (const token of ['x', '\\n', '\\u0041', '\\uD83D\\uDE42']) {
+    const head = '{"id":"';
+    const tail = '{user}"}';
+    const width = limit - head.length - tail.length;
+    const prefix = token.repeat(Math.floor(width / token.length)).padEnd(width, 'x');
+    writeFileSync(source, head + prefix + tail);
+    writeFileSync(targets[0], head + prefix + '"}');
+    const { child, done } = start(['check-many', '--format', 'json-v2', source, targets[0], source]);
+    const [result] = await Promise.all([done, pipeline(child.stdout, createWriteStream(output))]);
+    assert.deepEqual(result, { code: 1, signal: null, stderr: '' });
+    const report = JSON.parse(readFileSync(output, 'utf8'));
+    assert.deepEqual(report.results.map(row => row.status), [1, 0]);
+    const [finding] = report.results[0].diagnostics;
+    assert.equal(finding.diagnostic.code, 'missing_argument');
+    assert.deepEqual(finding.reference_at, { line: 1, column: head.length + prefix.length + 1 });
+  }
   for (const command of [
     ['check', 'examples/cart/en.json', 'examples/cart/ru-fixed.json', '--format', 'json-v2'],
     ['check-many', '--format', 'json-v2', 'examples/cart/en.json', 'examples/cart/ru-fixed.json'],
@@ -88,7 +107,7 @@ try {
     assert.equal(result.signal, null);
     assert.match(result.stderr, /Cannot write report/);
   }
-  console.log('Verified 96,000 batch findings, 20,000 findings per catalog in both JSON formats under a 64 MiB old-space limit, and closed pipes.');
+  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
 } finally {
   for (const file of [source, output, ...targets]) rmSync(file, { force: true });
   rmdirSync(folder);
