@@ -83,6 +83,8 @@ try {
     ['{n, plural, one {#} other {#}}', '#', 'missing_plural_number'],
     ['{role, select, admin {{user}} other {Hi}}', '{user}', 'missing_argument'],
     ['{name} {date, date} {count, number}', '{name}', 'missing_argument'],
+    ['{r,select,a {{n,plural,one {#} other {#}}} other {{user}}}', '#', 'missing_plural_number'],
+    ['{r,select,a {{u}} b {{v}} c {{w}} other {{z}}}', '{w}', 'missing_argument'],
   ]) {
     const entries = Object.fromEntries(ids.map(id => [id, id + pattern]));
     const contents = JSON.stringify(entries);
@@ -145,7 +147,7 @@ try {
     assert.equal(result.signal, null);
     assert.match(result.stderr, /Cannot write report/);
   }
-  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, three dense catalogs, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
+  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, five dense catalogs, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
 } finally {
   for (const file of [source, output, ...targets]) rmSync(file, { force: true });
   rmdirSync(folder);

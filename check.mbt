@@ -37,14 +37,26 @@ fn[A, B] union_keys(
 }
 
 ///|
-fn[V] scope_keys(
-  left : Map[String, V]?,
-  right : Map[String, V]?,
-) -> Array[String] {
+fn[V] scope_keys(left : Bindings[V], right : Bindings[V]) -> Array[String] {
   match (left, right) {
-    (None, None) => []
-    (Some(entries), None) | (None, Some(entries)) => sorted_keys(entries)
-    (Some(a), Some(b)) => union_keys(a, b)
+    (Empty, other) | (other, Empty) => other.sorted_names()
+    (Multiple(a), Multiple(b)) => union_keys(a, b)
+    (Single(a, _), Single(b, _)) =>
+      if a == b {
+        [a]
+      } else if a.lexical_compare(b) < 0 {
+        [a, b]
+      } else {
+        [b, a]
+      }
+    (Single(key, _), Multiple(entries)) | (Multiple(entries), Single(key, _)) => {
+      let keys = entries.keys().to_array()
+      if !entries.contains(key) {
+        keys.push(key)
+      }
+      keys.sort_by(String::lexical_compare)
+      keys
+    }
   }
 }
 
@@ -86,13 +98,9 @@ fn Comparison::compare_scope(
   path : Array[String],
 ) -> Unit {
   for name in scope_keys(source.arguments, target.arguments) {
-    match
-      (
-        source.arguments.bind(m => m.get(name)),
-        target.arguments.bind(m => m.get(name)),
-      ) {
+    match (source.arguments.get(name), target.arguments.get(name)) {
       (Some(expected), None) => {
-        let kind = sorted_keys(expected)[0]
+        let kind = expected.sorted_names()[0]
         self.emit(
           "missing_argument",
           "Missing argument '\{name}'",
@@ -103,35 +111,35 @@ fn Comparison::compare_scope(
         )
       }
       (None, Some(actual)) => {
-        let kind = sorted_keys(actual)[0]
+        let kind = actual.sorted_names()[0]
         self.emit(
           "extra_argument",
           "Unexpected argument '\{name}'",
           path,
-          actual[kind],
+          actual.get(kind).unwrap(),
           [],
           None,
         )
       }
       (Some(expected), Some(actual)) => {
-        let expected_kinds = sorted_keys(expected)
-        let actual_kinds = sorted_keys(actual)
+        let expected_kinds = expected.sorted_names()
+        let actual_kinds = actual.sorted_names()
         if expected_kinds != actual_kinds {
           let before = expected_kinds.join(", ")
           let after = actual_kinds.join(", ")
           let changed_from = expected_kinds
             .iter()
-            .find_first(kind => !actual.contains(kind))
+            .find_first(kind => actual.get(kind) is None)
             .unwrap_or(expected_kinds[0])
           let changed_to = actual_kinds
             .iter()
-            .find_first(kind => !expected.contains(kind))
+            .find_first(kind => expected.get(kind) is None)
             .unwrap_or(actual_kinds[0])
           self.emit(
             "argument_type_changed",
             "Argument '\{name}' uses [\{after}], expected [\{before}]",
             path,
-            actual[changed_to],
+            actual.get(changed_to).unwrap(),
             reference_path,
             expected.get(changed_from),
           )
@@ -162,11 +170,7 @@ fn Comparison::compare_scope(
     _ => ()
   }
   for name in scope_keys(source.selectors, target.selectors) {
-    match
-      (
-        source.selectors.bind(m => m.get(name)),
-        target.selectors.bind(m => m.get(name)),
-      ) {
+    match (source.selectors.get(name), target.selectors.get(name)) {
       (Some(expected), None) =>
         self.emit(
           "missing_selector",

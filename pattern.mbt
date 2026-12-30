@@ -1,9 +1,52 @@
 ///|
+// A branch commonly has zero or one variable, format or selector. Allocate
+// a hash table only when a second distinct name is inserted during parsing.
+priv enum Bindings[V] {
+  Empty
+  Single(String, V)
+  Multiple(Map[String, V])
+}
+
+///|
+fn[V] Bindings::get(self : Bindings[V], name : String) -> V? {
+  match self {
+    Empty => None
+    Single(key, value) => if key == name { Some(value) } else { None }
+    Multiple(entries) => entries.get(name)
+  }
+}
+
+///|
+fn[V] Bindings::put(
+  self : Bindings[V],
+  name : String,
+  value : V,
+) -> Bindings[V] {
+  match self {
+    Empty => Single(name, value)
+    Single(key, _) if key == name => Single(name, value)
+    Single(key, previous) => Multiple(Map([(key, previous), (name, value)]))
+    Multiple(entries) => {
+      entries[name] = value
+      self
+    }
+  }
+}
+
+///|
+fn[V] Bindings::sorted_names(self : Bindings[V]) -> Array[String] {
+  match self {
+    Empty => []
+    Single(name, _) => [name]
+    Multiple(entries) => sorted_keys(entries)
+  }
+}
+
+///|
 priv struct Scope {
   position : Int32
-  // Most leaf branches contain only literal text or '#'.
-  mut arguments : Map[String, Map[String, Int32]]?
-  mut selectors : Map[String, Selector]?
+  mut arguments : Bindings[Bindings[Int32]]
+  mut selectors : Bindings[Selector]
   mut number : Int32?
 }
 
@@ -140,21 +183,9 @@ fn Scope::add_argument(
   kind : String,
   position : Int32,
 ) -> Unit {
-  let arguments = self.arguments.unwrap_or_else(fn() {
-    let entries = Map([], capacity=1)
-    self.arguments = Some(entries)
-    entries
-  })
-  let formats = match arguments.get(name) {
-    Some(formats) => formats
-    None => {
-      let formats = Map([], capacity=1)
-      arguments[name] = formats
-      formats
-    }
-  }
-  if !formats.contains(kind) {
-    formats[kind] = position
+  let formats = self.arguments.get(name).unwrap_or(Empty)
+  if formats.get(kind) is None {
+    self.arguments = self.arguments.put(name, formats.put(kind, position))
   }
 }
 
@@ -169,8 +200,8 @@ fn Cursor::scope(
   }
   let scope : Scope = {
     position: self.index + 1,
-    arguments: None,
-    selectors: None,
+    arguments: Empty,
+    selectors: Empty,
     number: None,
   }
   while !self.done() {
@@ -238,20 +269,16 @@ fn Cursor::argument(
       scope.add_argument(name, kind, position)
     }
     "select" | "plural" | "selectordinal" => {
-      let selectors = scope.selectors.unwrap_or_else(fn() {
-        let entries = Map([], capacity=1)
-        scope.selectors = Some(entries)
-        entries
-      })
-      guard !selectors.contains(name) else {
+      guard scope.selectors.get(name) is None else {
         raise InputProblem(
           position,
           "Repeated selector '\{name}' in one branch scope",
         )
       }
-      selectors[name] = self.selector(
+      let selector = self.selector(
         name, position, kind, formatter_position, path,
       )
+      scope.selectors = scope.selectors.put(name, selector)
     }
     _ =>
       raise InputProblem(
