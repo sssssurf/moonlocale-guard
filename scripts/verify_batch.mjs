@@ -77,6 +77,28 @@ try {
       }
     }
   }
+  // Exercise the catalog limit with distinct non-trivial messages. A single
+  // change at the end must not affect a subsequent clean comparison.
+  for (const [pattern, token, code] of [
+    ['{n, plural, one {#} other {#}}', '#', 'missing_plural_number'],
+    ['{role, select, admin {{user}} other {Hi}}', '{user}', 'missing_argument'],
+    ['{name} {date, date} {count, number}', '{name}', 'missing_argument'],
+  ]) {
+    const entries = Object.fromEntries(ids.map(id => [id, id + pattern]));
+    const contents = JSON.stringify(entries);
+    writeFileSync(source, contents);
+    const last = ids.at(-1);
+    entries[last] = entries[last].replace(token, '');
+    writeFileSync(targets[0], JSON.stringify(entries));
+    const { child, done } = start(['check-many', '--format', 'json-v2', source, targets[0], source]);
+    const [result] = await Promise.all([done, pipeline(child.stdout, createWriteStream(output))]);
+    assert.deepEqual(result, { code: 1, signal: null, stderr: '' });
+    const { results } = JSON.parse(readFileSync(output, 'utf8'));
+    assert.deepEqual(results.map(row => [row.status, row.diagnostics.length]), [[1, 1], [0, 0]]);
+    const [{ diagnostic, reference_at }] = results[0].diagnostics;
+    assert.deepEqual([diagnostic.key, diagnostic.code], [last, code]);
+    assert.equal(reference_at.column, contents.indexOf(token, contents.lastIndexOf(last)) + 1);
+  }
   // Fill a file with one message, keeping the final placeholder at a known
   // raw position even when each decoded character spans multiple bytes.
   const limit = 2 * 1024 * 1024;
@@ -107,7 +129,7 @@ try {
     assert.equal(result.signal, null);
     assert.match(result.stderr, /Cannot write report/);
   }
-  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
+  console.log('Verified 96,000 batch findings, 20,000 findings per catalog, three dense catalogs, four 2 MiB single messages under a 64 MiB old-space limit, and closed pipes.');
 } finally {
   for (const file of [source, output, ...targets]) rmSync(file, { force: true });
   rmdirSync(folder);

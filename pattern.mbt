@@ -1,8 +1,9 @@
 ///|
 priv struct Scope {
   position : Int32
-  arguments : Map[String, Map[String, Int32]]
-  selectors : Map[String, Selector]
+  // Most leaf branches contain only literal text or '#'.
+  mut arguments : Map[String, Map[String, Int32]]?
+  mut selectors : Map[String, Selector]?
   mut number : Int32?
 }
 
@@ -139,11 +140,16 @@ fn Scope::add_argument(
   kind : String,
   position : Int32,
 ) -> Unit {
-  let formats = match self.arguments.get(name) {
+  let arguments = self.arguments.unwrap_or_else(fn() {
+    let entries = Map([], capacity=1)
+    self.arguments = Some(entries)
+    entries
+  })
+  let formats = match arguments.get(name) {
     Some(formats) => formats
     None => {
-      let formats = Map([])
-      self.arguments[name] = formats
+      let formats = Map([], capacity=1)
+      arguments[name] = formats
       formats
     }
   }
@@ -163,8 +169,8 @@ fn Cursor::scope(
   }
   let scope : Scope = {
     position: self.index + 1,
-    arguments: Map([]),
-    selectors: Map([]),
+    arguments: None,
+    selectors: None,
     number: None,
   }
   while !self.done() {
@@ -232,13 +238,18 @@ fn Cursor::argument(
       scope.add_argument(name, kind, position)
     }
     "select" | "plural" | "selectordinal" => {
-      guard !scope.selectors.contains(name) else {
+      let selectors = scope.selectors.unwrap_or_else(fn() {
+        let entries = Map([], capacity=1)
+        scope.selectors = Some(entries)
+        entries
+      })
+      guard !selectors.contains(name) else {
         raise InputProblem(
           position,
           "Repeated selector '\{name}' in one branch scope",
         )
       }
-      scope.selectors[name] = self.selector(
+      selectors[name] = self.selector(
         name, position, kind, formatter_position, path,
       )
     }
@@ -282,7 +293,7 @@ fn Cursor::selector(
       self.offset = start_offset
     }
   }
-  let branches : Map[String, Branch] = Map([])
+  let branches : Map[String, Branch] = Map([], capacity=2)
   while !self.take('}') {
     let branch_position = self.index + 1
     let key = if plural && self.take('=') {

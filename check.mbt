@@ -37,6 +37,18 @@ fn[A, B] union_keys(
 }
 
 ///|
+fn[V] scope_keys(
+  left : Map[String, V]?,
+  right : Map[String, V]?,
+) -> Array[String] {
+  match (left, right) {
+    (None, None) => []
+    (Some(entries), None) | (None, Some(entries)) => sorted_keys(entries)
+    (Some(a), Some(b)) => union_keys(a, b)
+  }
+}
+
+///|
 priv struct Comparison {
   key : String
   diagnostics : Array[Diagnostic]
@@ -73,8 +85,12 @@ fn Comparison::compare_scope(
   reference_path : Array[String],
   path : Array[String],
 ) -> Unit {
-  for name in union_keys(source.arguments, target.arguments) {
-    match (source.arguments.get(name), target.arguments.get(name)) {
+  for name in scope_keys(source.arguments, target.arguments) {
+    match
+      (
+        source.arguments.bind(m => m.get(name)),
+        target.arguments.bind(m => m.get(name)),
+      ) {
       (Some(expected), None) => {
         let kind = sorted_keys(expected)[0]
         self.emit(
@@ -145,8 +161,12 @@ fn Comparison::compare_scope(
       )
     _ => ()
   }
-  for name in union_keys(source.selectors, target.selectors) {
-    match (source.selectors.get(name), target.selectors.get(name)) {
+  for name in scope_keys(source.selectors, target.selectors) {
+    match
+      (
+        source.selectors.bind(m => m.get(name)),
+        target.selectors.bind(m => m.get(name)),
+      ) {
       (Some(expected), None) =>
         self.emit(
           "missing_selector",
@@ -288,7 +308,7 @@ fn Comparison::read_pattern(
   side : String,
 ) -> Scope? {
   guard entry is Some(entry) else { return None }
-  match entry.pattern {
+  match entry.pattern.read() {
     Ok(scope) => Some(scope)
     Err(problem) => {
       self.diagnostics.push(
@@ -327,7 +347,7 @@ struct PreparedSource {
 /// Parse the source catalog and its ICU message patterns once. Source input
 /// errors are retained and surfaced by each comparison.
 pub fn PreparedSource::new(source : String) -> PreparedSource {
-  { source: CatalogInput::parse(source), }
+  { source: CatalogInput::parse(source, prepare=true), }
 }
 
 ///|
