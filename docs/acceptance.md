@@ -54,6 +54,13 @@ moon run cmd/main -- check --format json-v2 examples/invoice/en.json examples/in
 moon run cmd/main -- check --format json-v2 examples/invoice/en.json examples/invoice/zh-fixed.json
 ```
 
+取货示例用于核对分支改名。第一条命令退出 `1`。在 `extra_branch` 的 `at` 和 `missing_branch` 的 `reference_at` 中，应分别看到译文的 `prepared` 和源文的 `ready`，两者均从第 2 行第 38 列开始。译文缺少 `ready`，所以 `missing_branch` 的 `at` 指向第 2 行第 21 列的选择器。报告还会指出 `other` 分支的时间格式变化。第二条命令使用修复版，退出 `0`。
+
+```sh
+moon run cmd/main -- check examples/pickup/en.json examples/pickup/zh-broken.json --format json-v2
+moon run cmd/main -- check examples/pickup/en.json examples/pickup/zh-fixed.json --format json-v2
+```
+
 ## 2. 复跑自动检查
 
 ```sh
@@ -69,11 +76,13 @@ node scripts/verify_batch.mjs
 python scripts/verify_package.py
 ```
 
-Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 31 项测试。发布版 CLI 覆盖六个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。新增回归覆盖混合 JSON 与 ICU 错误，以及包含表情、转义、BOM 和多种换行时的错误坐标。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
+Linux 和 Windows 各运行同一组检查。每个 MoonBit 后端运行 34 项测试。发布版 CLI 覆盖六个修复示例、32 个分支回归、24 个分支组合和 54 个文件坐标，并验证文件大小、消息数和嵌套深度的临界值。新增回归覆盖空分支、转义分支键、复数偏移、选择器类型以及跨越索引边界的表情与转义。Unicode 对照覆盖 63,494 个字符。 [公开 CI](https://github.com/sssssurf/moonlocale-guard/actions)
 
 批量压力测试为 Node.js 设置 64 MiB 老生代堆上限，用较慢的管道接收两种 JSON 报告。每次运行包含 24 份译文、96,000 条诊断和一个读取失败项，并检查目标顺序和汇总状态。同一内存设置下，还用单份包含 20,000 条缺失变量诊断的目录，核对两种 JSON 格式在单文件和批量命令中的每个消息 ID 和诊断码。另有两条用例提前关闭管道，核对单文件和批量命令均退出 `2`。
 
-打包验证需要 Python 3.12。在 Git 检出目录运行时，只有已跟踪的文件可以进入交付 ZIP。脚本从输出 ZIP 重建 CLI、复跑示例、在独立 MoonBit 模块测试公开接口并生成 SHA-256。CI 提供两平台的源码包和校验文件，并验证从同一提交干净检出的两份 ZIP 哈希一致。
+单条长消息压力测试在相同的堆限制下，分别用纯文本、换行转义、Unicode 转义和代理对转义构造恰好 2 MiB 的源文件。检查器需要定位末尾缺失的变量，并继续通过下一份正确译文。
+
+打包验证需要 Python 3.12。在 Git 检出目录运行时，只有已跟踪的文件可以进入交付 ZIP。脚本比对 Git 索引中的接口文件与编译器输出，仅允许两种已知生成器首行注释的差异。随后从归档重新生成并核对公开接口、重建 CLI、复跑示例、在独立 MoonBit 模块测试公开接口并生成 SHA-256。若接口声明变化，请运行 `moon info --target js --frozen`，审阅并暂存对应接口更新后再打包。CI 提供两平台的源码包和校验文件，并验证两份 ZIP 哈希一致。
 
 ## 3. 对照项目验收项
 

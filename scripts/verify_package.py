@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE = "sssssurf/moonlocale-guard"
+INTERFACE = "pkg.generated.mbti"
 
 CONSUMER_TEST = r'''///|
 test "load the packaged API and map a missing argument" {
@@ -29,6 +30,21 @@ test "load the packaged API and map a missing argument" {
   assert_eq(row.diagnostic.side, "source")
 }
 '''
+
+
+def verify_interface(expected, actual):
+    """Compare API declarations, allowing only known generator banner changes."""
+    if expected == actual:
+        return
+    banners = {
+        b"// Generated using `moon info`, DON'T EDIT IT",
+        b"// Generated file, DON'T EDIT IT",
+    }
+    expected_header, _, expected_body = expected.partition(b"\n")
+    actual_header, _, actual_body = actual.partition(b"\n")
+    if expected_header in banners and actual_header in banners and expected_body == actual_body:
+        return
+    raise RuntimeError("Packaged API differs from pkg.generated.mbti. Run moon info and review the changes.")
 
 
 def restrict_to_tracked(raw, output):
@@ -54,7 +70,12 @@ def restrict_to_tracked(raw, output):
             entry = ZipInfo(name)
             entry.create_system = 3
             entry.external_attr = tracked[name] << 16
-            filtered.writestr(entry, source_archive.read(name))
+            data = source_archive.read(name)
+            if name == INTERFACE:
+                indexed = subprocess.check_output(["git", "show", f":{name}"], cwd=ROOT)
+                verify_interface(indexed, data)
+                data = indexed
+            filtered.writestr(entry, data)
     return output
 
 
@@ -76,12 +97,16 @@ def main():
         archive = restrict_to_tracked(raw, directory / raw.name)
         extracted = directory / "package"
         with ZipFile(archive) as source_archive:
-            required = {"moon.mod", "pkg.generated.mbti", "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs", "scripts/verify_batch.mjs"}
+            required = {"moon.mod", INTERFACE, "README.md", "LICENSE", "docs/acceptance.md", "scripts/smoke.mjs", "scripts/verify_batch.mjs", "scripts/verify_unicode.mjs"}
             members = {entry.filename for entry in source_archive.infolist() if not entry.is_dir()}
             missing = required - members
             if missing:
                 raise RuntimeError(f"Source archive is missing {sorted(missing)}")
             source_archive.extractall(extracted)
+        interface = extracted / INTERFACE
+        packaged_api = interface.read_bytes()
+        subprocess.run(["moon", "info", "--target", "js", "--frozen"], cwd=extracted, check=True)
+        verify_interface(packaged_api, interface.read_bytes())
         subprocess.run(["moon", "build", "--target", "js", "--release", "--frozen"], cwd=extracted, check=True)
         subprocess.run(["node", "scripts/smoke.mjs"], cwd=extracted, check=True)
         (directory / "moon.work").write_text('members = ["package", "consumer"]\n', encoding="utf-8")
