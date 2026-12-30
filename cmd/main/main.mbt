@@ -1,7 +1,8 @@
 ///|
 let usage : String =
   #|Usage: moonlocale-guard check SOURCE.json TARGET.json [--format text|json|json-v2]
-  #|       moonlocale-guard check-many [--format text|json|json-v2] SOURCE.json TARGET.json [TARGET.json ...]
+  #|       moonlocale-guard check-many SOURCE.json TARGET.json [TARGET.json ...] [--format text|json|json-v2]
+  #|Both commands also accept --format before the file paths.
 
 ///|
 extern "js" fn read_file(path : String) -> String =
@@ -156,23 +157,46 @@ fn text_diagnostic(
 }
 
 ///|
+// Serialize one diagnostic at a time, without building a second JSON tree.
 fn json_diagnostics(
   items : Array[@guard.LocatedDiagnostic],
   located : Bool,
-) -> Json {
-  if located {
-    @json.ToJson::to_json(items)
-  } else {
-    @json.ToJson::to_json(items.map(item => item.diagnostic))
-  }
+) -> Iter[String] {
+  items
+  .iter()
+  .mapi(fn(index, item) {
+    let json = if located {
+      @json.ToJson::to_json(item)
+    } else {
+      @json.ToJson::to_json(item.diagnostic)
+    }
+    if index == 0 {
+      json.stringify()
+    } else {
+      "," + json.stringify()
+    }
+  })
 }
 
 ///|
-fn single_v2_report(
+fn write_report(parts : Iter[String]) -> Unit {
+  // Group small fragments so a slow pipe does not need one write per finding.
+  write_report_chunks(fn() {
+    let chunk = StringBuilder()
+    let mut size = 0
+    while size < 32_768 {
+      guard parts.next() is Some(part) else { break }
+      chunk.write_string(part)
+      size += part.length()
+    }
+    chunk.to_string()
+  })
+}
+
+///|
+fn single_io_report(
   source_path : String,
   target_path : String,
-  status : Int32,
-  diagnostics : Array[@guard.LocatedDiagnostic],
   source_error? : String,
   target_error? : String,
 ) -> Json {
@@ -180,8 +204,8 @@ fn single_v2_report(
     "version": Json::number(2),
     "source_path": Json::string(source_path),
     "target_path": Json::string(target_path),
-    "status": @json.ToJson::to_json(status),
-    "diagnostics": json_diagnostics(diagnostics, true),
+    "status": Json::number(2),
+    "diagnostics": Json::array([]),
   }
   if source_error is Some(error) {
     report["source_io_error"] = Json::string(error)
@@ -210,11 +234,9 @@ fn run_check(
       Ok(_) => None
     }
     if format == "json-v2" {
-      let report = single_v2_report(
+      let report = single_io_report(
         source_path,
         target_path,
-        2,
-        [],
         source_error?,
         target_error?,
       )
@@ -231,21 +253,30 @@ fn run_check(
   }
   let diagnostics = @guard.PreparedSource::new(source).check_located(target)
   let status = diagnostic_status(diagnostics)
-  if format == "json-v2" {
-    let report = single_v2_report(source_path, target_path, status, diagnostics)
-    print_line(report.stringify())
-  } else if format == "json" {
-    let report = Json::object({
-      "version": Json::number(1),
-      "diagnostics": json_diagnostics(diagnostics, false),
-    })
-    print_line(report.stringify())
-  } else if diagnostics.is_empty() {
-    print_line("OK: no translation contract differences")
-  } else {
-    for diagnostic in diagnostics {
-      print_line(text_diagnostic(diagnostic, source_path, target_path))
+  if format == "text" {
+    if diagnostics.is_empty() {
+      print_line("OK: no translation contract differences")
+    } else {
+      write_report(
+        diagnostics
+        .iter()
+        .map(item => text_diagnostic(item, source_path, target_path) + "\n"),
+      )
     }
+  } else {
+    let located = format == "json-v2"
+    let header = if located {
+      let source = Json::string(source_path).stringify()
+      let target = Json::string(target_path).stringify()
+      "{\"version\":2,\"source_path\":\{source},\"target_path\":\{target},\"status\":\{status},\"diagnostics\":["
+    } else {
+      "{\"version\":1,\"diagnostics\":["
+    }
+    write_report(
+      Iter::singleton(header)
+      .concat(json_diagnostics(diagnostics, located))
+      .concat(Iter::singleton("]}\n")),
+    )
   }
   status
 }
@@ -264,6 +295,30 @@ fn diagnostic_status(diagnostics : Array[@guard.LocatedDiagnostic]) -> Int32 {
 }
 
 ///|
+fn run_command(command : String, args : ArrayView[String]) -> Unit {
+  let (paths, format) = match args {
+    ["--format", value, .. paths] | [.. paths, "--format", value] =>
+      (paths, value)
+    _ => (args, "text")
+  }
+  guard format is ("text" | "json" | "json-v2") && !paths.contains("--format") else {
+    cli_error(usage)
+    set_exit_code(2)
+    return
+  }
+  match (command, paths) {
+    ("check", [source, target]) =>
+      set_exit_code(run_check(source, target, format))
+    ("check-many", [source, .. targets]) if !targets.is_empty() =>
+      run_batch(source, targets, format)
+    _ => {
+      cli_error(usage)
+      set_exit_code(2)
+    }
+  }
+}
+
+///|
 fn main {
   watch_output()
   let args = @env.args()
@@ -272,21 +327,7 @@ fn main {
       print_line(usage)
       set_exit_code(0)
     }
-    ["check", source, target] =>
-      set_exit_code(run_check(source, target, "text"))
-    ["check", source, target, "--format", "text" | "json" | "json-v2" as format] =>
-      set_exit_code(run_check(source, target, format))
-    [
-      "check-many",
-      "--format",
-      "text"
-      | "json"
-      | "json-v2" as format,
-      source,
-      .. targets,
-    ] if !targets.is_empty() => run_batch(source, targets, format)
-    ["check-many", source, .. targets] if source != "--format" &&
-      !targets.is_empty() => run_batch(source, targets, "text")
+    [command, .. rest] => run_command(command, rest)
     _ => {
       cli_error(usage)
       set_exit_code(2)

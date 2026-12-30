@@ -246,6 +246,7 @@ fn input_diagnostic(
   key : String?,
   position : Int32,
   message : String,
+  path~ : Array[String] = [],
 ) -> Diagnostic {
   let (location, code) = if key is None {
     ("catalog", "invalid_catalog")
@@ -257,7 +258,7 @@ fn input_diagnostic(
     side,
     location,
     key,
-    path: [],
+    path,
     position: Some(position),
     reference_path: [],
     reference_position: None,
@@ -289,9 +290,15 @@ fn Comparison::read_pattern(
   guard entry is Some(entry) else { return None }
   match entry.pattern {
     Ok(scope) => Some(scope)
-    Err(InputProblem(position, message)) => {
+    Err(problem) => {
       self.diagnostics.push(
-        input_diagnostic(side, Some(self.key), position, message),
+        input_diagnostic(
+          side,
+          Some(self.key),
+          problem.position,
+          problem.message,
+          path=problem.path.copy(),
+        ),
       )
       None
     }
@@ -312,8 +319,8 @@ fn report_pattern_errors(
 
 ///|
 /// A parsed source catalog that can be compared against multiple translations.
-pub struct PreparedSource {
-  priv source : CatalogInput
+struct PreparedSource {
+  source : CatalogInput
 }
 
 ///|

@@ -147,10 +147,10 @@ fn Scope::add_argument(
 ///|
 fn Cursor::scope(
   self : Cursor,
-  depth : Int32,
+  path : Array[(String, String)],
   plural : Bool,
 ) -> Scope raise InputProblem {
-  guard depth <= 32 else {
+  guard path.length() <= 32 else {
     raise self.problem("Message nesting exceeds 32 branches")
   }
   let scope : Scope = {
@@ -162,7 +162,7 @@ fn Cursor::scope(
   while !self.done() {
     match self.peek() {
       '}' => break
-      '{' => self.argument(scope, depth)
+      '{' => self.argument(scope, path)
       '\'' => self.skip_quoted_text(plural)
       '#' if plural => {
         if scope.number is None {
@@ -180,7 +180,7 @@ fn Cursor::scope(
 fn Cursor::argument(
   self : Cursor,
   scope : Scope,
-  depth : Int32,
+  path : Array[(String, String)],
 ) -> Unit raise InputProblem {
   let position = self.index + 1
   self.expect('{')
@@ -211,6 +211,7 @@ fn Cursor::argument(
   }
   self.expect(',')
   self.skip_pattern_space()
+  let formatter_position = self.index + 1
   let formatter = self.name()
   let kind = String::from_iter(formatter.iter().map(Char::to_ascii_lowercase))
   self.skip_pattern_space()
@@ -229,18 +230,23 @@ fn Cursor::argument(
           "Repeated selector '\{name}' in one branch scope",
         )
       }
-      scope.selectors[name] = self.selector(position, kind, depth)
+      scope.selectors[name] = self.selector(name, position, kind, path)
     }
-    _ => raise self.problem("Unsupported formatter '\{formatter}'")
+    _ =>
+      raise InputProblem(
+        formatter_position,
+        "Unsupported formatter '\{formatter}'",
+      )
   }
 }
 
 ///|
 fn Cursor::selector(
   self : Cursor,
+  selector_name : String,
   position : Int32,
   kind : String,
-  depth : Int32,
+  path : Array[(String, String)],
 ) -> Selector raise InputProblem {
   let plural = kind != "select"
   self.expect(',')
@@ -278,8 +284,11 @@ fn Cursor::selector(
     }
     self.skip_pattern_space()
     self.expect('{')
-    branches[key] = self.scope(depth + 1, plural)
+    // Leave the active branch on the stack if its body fails to parse.
+    path.push((selector_name, key))
+    branches[key] = self.scope(path, plural)
     self.expect('}')
+    ignore(path.pop())
     self.skip_pattern_space()
   }
   guard branches.contains("other") else {
@@ -289,9 +298,30 @@ fn Cursor::selector(
 }
 
 ///|
-fn parse_pattern(text : String) -> Scope raise InputProblem {
+priv struct PatternProblem {
+  position : Int32
+  message : String
+  path : Array[String]
+}
+
+///|
+fn parse_pattern(text : String) -> Result[Scope, PatternProblem] {
   let cursor = Cursor::new(text)
-  let scope = cursor.scope(0, false)
-  guard cursor.done() else { raise cursor.problem("Unmatched closing brace") }
-  scope
+  let path = []
+  let scope = cursor.scope(path, false) catch {
+    InputProblem(position, message) =>
+      return Err({
+        position,
+        message,
+        path: path.map(pair => "\{pair.0}:\{pair.1}"),
+      })
+  }
+  guard cursor.done() else {
+    return Err({
+      position: cursor.index + 1,
+      message: "Unmatched closing brace",
+      path: [],
+    })
+  }
+  Ok(scope)
 }

@@ -1,0 +1,3 @@
+{
+  "invoice.total": "{role, select, staff {{n, plural, one {One invoice} other {# invoices for {total, number}}}} other {Your invoices}}"
+}

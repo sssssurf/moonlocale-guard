@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Expose `PreparedSource` as an opaque type with the same constructor and comparison methods for MoonBit rc3 strict checks.
+- Keep the active branch path for nested ICU syntax errors and point to the first character of an unsupported formatter. Add a broken and repaired invoice example.
+- Identify the first invalid escape or raw control character even when a JSON string is truncated.
+- Serialize text and JSON diagnostics incrementally for both CLI commands. Exercise 20,000 findings in a single catalog under a 64 MiB Node.js old-space limit.
+- Accept `--format` before or after file paths in either command. Reject repeated, incomplete and misplaced format options with exit code 2.
+
 ## 0.7.0
 
 - Report ICU syntax errors from the readable catalog when its counterpart contains invalid JSON.

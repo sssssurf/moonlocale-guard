@@ -22,6 +22,11 @@ test "load the packaged API and map a missing argument" {
   assert_eq(results[0].at.map(at => (at.line, at.column)), Some((1, 11)))
   assert_eq(results[0].reference_at.map(at => (at.line, at.column)), Some((2, 15)))
   assert_eq(prepared.check(source).length(), 0)
+  let broken = @guard.PreparedSource::new("{\"hello\":\"{role, select, other {{x, numbr}}}\"}")
+  let row = broken.check_located(target)[0]
+  assert_eq(row.diagnostic.code, "invalid_pattern")
+  assert_eq(row.diagnostic.path, ["role:other"])
+  assert_eq(row.diagnostic.side, "source")
 }
 '''
 

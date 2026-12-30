@@ -58,6 +58,25 @@ try {
       }
     }
   }
+  // A single maximum-size catalog must not create a full JSON tree per report.
+  const ids = Array.from({ length: 20_000 }, (_, i) => 'id' + String(i).padStart(5, '0'));
+  writeFileSync(source, JSON.stringify(Object.fromEntries(ids.map(id => [id, 'Hello {user}']))));
+  writeFileSync(targets[0], JSON.stringify(Object.fromEntries(ids.map(id => [id, 'Hello']))));
+  for (const format of ['json', 'json-v2']) {
+    for (const command of ['check', 'check-many']) {
+      const { child, done } = start([command, source, targets[0], '--format', format]);
+      const [result] = await Promise.all([done, pipeline(child.stdout, createWriteStream(output))]);
+      assert.deepEqual(result, { code: 1, signal: null, stderr: '' });
+      const report = JSON.parse(readFileSync(output, 'utf8'));
+      const rows = command === 'check' ? report.diagnostics : report.results[0].diagnostics;
+      assert.equal(rows.length, ids.length);
+      for (const [index, row] of rows.entries()) {
+        const diagnostic = format === 'json' ? row : row.diagnostic;
+        assert.equal(diagnostic.key, ids[index]);
+        assert.equal(diagnostic.code, 'missing_argument');
+      }
+    }
+  }
   for (const command of [
     ['check', 'examples/cart/en.json', 'examples/cart/ru-fixed.json', '--format', 'json-v2'],
     ['check-many', '--format', 'json-v2', 'examples/cart/en.json', 'examples/cart/ru-fixed.json'],
@@ -69,7 +88,7 @@ try {
     assert.equal(result.signal, null);
     assert.match(result.stderr, /Cannot write report/);
   }
-  console.log('Verified 96,000 diagnostics per JSON version under a 64 MiB Node heap and closed output pipes.');
+  console.log('Verified 96,000 batch findings, 20,000 findings per catalog in both JSON formats under a 64 MiB old-space limit, and closed pipes.');
 } finally {
   for (const file of [source, output, ...targets]) rmSync(file, { force: true });
   rmdirSync(folder);

@@ -1,0 +1,3 @@
+{
+  "invoice.total": "{role, select, staff {{n, plural, one {一张发票} other {# 张发票，合计 {total, number}}}} other {你的发票}}"
+}

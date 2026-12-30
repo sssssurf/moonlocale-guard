@@ -47,32 +47,35 @@ fn check_target(
 }
 
 ///|
-fn TargetReport::json(self : TargetReport, located : Bool) -> Json {
-  let object = {
-    "target_path": Json::string(self.target_path),
-    "status": @json.ToJson::to_json(self.status),
+fn TargetReport::json(self : TargetReport, located : Bool) -> Iter[String] {
+  let target = Json::string(self.target_path).stringify()
+  let error = match self.io_error {
+    Some(message) => ",\"io_error\":" + Json::string(message).stringify()
+    None => ""
   }
-  if self.io_error is Some(error) {
-    object["io_error"] = Json::string(error)
-  }
-  object["diagnostics"] = json_diagnostics(self.diagnostics, located)
-  Json::object(object)
+  let header = "{\"target_path\":\{target},\"status\":\{self.status}\{error},\"diagnostics\":["
+  Iter::singleton(header)
+  .concat(json_diagnostics(self.diagnostics, located))
+  .concat(Iter::singleton("]}"))
 }
 
 ///|
-fn TargetReport::text(self : TargetReport, source_path : String) -> String {
-  let output = StringBuilder()
+fn TargetReport::text(
+  self : TargetReport,
+  source_path : String,
+) -> Iter[String] {
   let path = terminal_text(Json::string(self.target_path).stringify())
-  output.write_string("\{path} (status \{self.status})\n")
+  let header = "\{path} (status \{self.status})\n"
   if self.io_error is Some(message) {
-    output.write_string("  \{terminal_text(message)}\n")
+    return Iter::singleton(header + "  \{terminal_text(message)}\n")
   }
-  for diagnostic in self.diagnostics {
-    output.write_string(
-      "  \{text_diagnostic(diagnostic, source_path, self.target_path)}\n",
-    )
-  }
-  output.to_string()
+  Iter::singleton(header).concat(
+    self.diagnostics
+    .iter()
+    .map(item => {
+      "  " + text_diagnostic(item, source_path, self.target_path) + "\n"
+    }),
+  )
 }
 
 ///|
@@ -103,36 +106,35 @@ fn run_batch(
     }
   }
   let source = @guard.PreparedSource::new(source_text)
-  let mut index = if structured { -1 } else { 0 }
   let mut status = 0
-  let count = targets.length()
-  write_report_chunks(fn() {
-    if index < 0 {
-      index = 0
-      let path = Json::string(source_path).stringify()
-      "{\"version\":\{version},\"source_path\":\{path},\"results\":["
-    } else if index < count {
-      let result = check_target(source, targets[index])
-      let separator = if index == 0 { "" } else { "," }
-      index += 1
-      if result.status > status {
-        status = result.status
-      }
-      if structured {
-        separator + result.json(located).stringify()
-      } else {
+  let results = targets
+    .iter()
+    .mapi(fn(index, path) {
+      let result = check_target(source, path)
+      status = status.max(result.status)
+      if !structured {
         result.text(source_path)
-      }
-    } else if index == count {
-      index += 1
-      set_exit_code(status)
-      if structured {
-        "],\"status\":\{status}}\n"
+      } else if index == 0 {
+        result.json(located)
       } else {
-        "Batch status \{status} across \{count} target catalogs\n"
+        Iter::singleton(",").concat(result.json(located))
       }
+    })
+  let body = if structured {
+    let path = Json::string(source_path).stringify()
+    let header = "{\"version\":\{version},\"source_path\":\{path},\"results\":["
+    Iter::singleton(header).concat(results.flatten())
+  } else {
+    results.flatten()
+  }
+  // Evaluate the final status only after all targets have been consumed.
+  let summary = Iter::singleton(targets.length()).map(fn(count) {
+    set_exit_code(status)
+    if structured {
+      "],\"status\":\{status}}\n"
     } else {
-      ""
+      "Batch status \{status} across \{count} target catalogs\n"
     }
   })
+  write_report(body.concat(summary))
 }

@@ -1,7 +1,7 @@
 ///|
 priv struct CatalogEntry {
   position : Int32
-  pattern : Result[Scope, InputProblem]
+  pattern : Result[Scope, PatternProblem]
   offsets : MessageOffsets
 }
 
@@ -26,16 +26,19 @@ fn Cursor::json_hex_quad(self : Cursor) -> Int32 raise InputProblem {
 }
 
 ///|
-// The standard parser decodes valid strings. Only after it rejects a token
-// do we scan that token again to identify the offending raw code point.
+// Only rescan rejected or truncated tokens. An earlier invalid escape or
+// control character is more actionable than the missing closing quote.
 fn Cursor::locate_json_string_error(
   self : Cursor,
   start : Int32,
+  end : Int32,
 ) -> Unit raise InputProblem {
-  let end = self.index - 1
   self.index = start + 1
   while self.index < end {
     if self.take('\\') {
+      if self.done() {
+        return
+      }
       let escape_position = self.index
       match self.peek() {
         '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => self.index += 1
@@ -71,7 +74,7 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
     if self.take('"') {
       let value = @json.parse(self.slice(start)[:]) catch {
         _ => {
-          self.locate_json_string_error(start)
+          self.locate_json_string_error(start, self.index - 1)
           raise InputProblem(start + 1, invalid_json_string)
         }
       }
@@ -85,6 +88,7 @@ fn Cursor::json_string(self : Cursor) -> String raise InputProblem {
     }
     self.index += 1
   }
+  self.locate_json_string_error(start, self.index)
   raise self.problem("Unterminated JSON string")
 }
 
@@ -115,7 +119,7 @@ fn Cursor::catalog(
       cursor.skip_space()
       let start = cursor.index + 1
       let text = cursor.json_string()
-      let pattern = Ok(parse_pattern(text)) catch { error => Err(error) }
+      let pattern = parse_pattern(text)
       let offsets = message_offsets(cursor.chars, start, cursor.index - 1)
       entries[key] = { position, pattern, offsets, }
       cursor.skip_space()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +76,41 @@ const base = 'examples/cart/en.json';
 const chinese = 'examples/cart/zh-fixed.json';
 const russian = 'examples/cart/ru-fixed.json';
 const brokenRussian = 'examples/cart/ru-broken.json';
+for (const format of ['text', 'json', 'json-v2']) {
+  for (const [command, ...files] of [['check', base, brokenRussian], ['check-many', base, chinese, brokenRussian]]) {
+    const before = invoke([command, '--format', format, ...files], 1);
+    const after = invoke([command, ...files, '--format', format], 1);
+    assert.equal(before.stdout, after.stdout);
+    assert.equal(before.stderr + after.stderr, '');
+  }
+}
+for (const args of [
+  ['check-many', base, chinese, '--format'],
+  ['check-many', base, '--format', 'json', chinese],
+  ['check-many', base, chinese, '--format', 'xml'],
+  ['check-many', '--format', 'text', base, chinese, '--format', 'json'],
+  ['check', '--format', 'json-v2', base, chinese, '--format', 'json'],
+]) {
+  const invalid = invoke(args, 2);
+  assert.equal(invalid.stdout, '');
+  assert.match(invalid.stderr, /^Usage:/);
+}
+
+const invoice = 'examples/invoice/en.json';
+const brokenInvoice = 'examples/invoice/zh-broken.json';
+const fixedInvoice = 'examples/invoice/zh-fixed.json';
+const invoiceLine = readFileSync(join(root, brokenInvoice), 'utf8').split('\n')[1];
+const invoiceErrors = locatedReport(invoice, brokenInvoice, 2);
+assert.equal(invoiceErrors.length, 1);
+assert.equal(invoiceErrors[0].diagnostic.code, 'invalid_pattern');
+assert.deepEqual(invoiceErrors[0].diagnostic.path, ['role:staff', 'n:other']);
+assert.deepEqual(invoiceErrors[0].at, { line: 2, column: [...invoiceLine.split('numbr')[0]].length + 1 });
+assert.deepEqual(locatedReport(invoice, fixedInvoice, 0), []);
+assert.match(invoke(['check', invoice, brokenInvoice], 2).stdout, /role:staff \/ n:other .*numbr/);
+const invoices = batchReport(invoice, [brokenInvoice, fixedInvoice], 2);
+assert.deepEqual(invoices.results.map(row => row.status), [2, 0]);
+assert.deepEqual(invoices.results[0].diagnostics, [invoiceErrors[0].diagnostic]);
+
 const passingBatch = batchReport(base, [chinese, russian], 0);
 assert.deepEqual(passingBatch.results, [
   { target_path: chinese, status: 0, diagnostics: [] },
@@ -288,4 +323,4 @@ try {
   rmdirSync(workspace);
 }
 
-console.log('Verified 5 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');
+console.log('Verified 6 repair scenarios, 32 branch mutations, 24 branch comparisons, 54 coordinates, and CLI limits.');
